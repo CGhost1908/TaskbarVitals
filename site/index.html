@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Taskbar Vitals — Windows System Telemetry &amp; Wireless Battery Monitor</title>
-  <meta name="description" content="Native C++17 utility for Windows 10 and 11 that displays 7 live system metrics (CPU, RAM, GPU, clocks, VRAM, NVMe storage, network, laptop battery) alongside wireless peripheral battery levels across 85 brand and protocol families.">
+  <meta name="description" content="Native C++17 Windows 10 and 11 utility showing wireless peripheral batteries across 85 brand families alongside CPU, GPU, RAM, VRAM, NVMe storage, and network telemetry in a single Glass Dark Control Center.">
   <meta property="og:title" content="Taskbar Vitals">
-  <meta property="og:description" content="7-metric Windows taskbar telemetry, rich sparkline hover cards, and read-only wireless peripheral batteries across 85 brand families.">
+  <meta property="og:description" content="Taskbar telemetry, sparkline hover cards, and one Glass Dark Control Center for wireless batteries across 85 brand families.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://symnistaken.github.io/TaskbarVitals/">
   <meta property="og:site_name" content="Taskbar Vitals">
   <meta property="og:image" content="https://symnistaken.github.io/TaskbarVitals/social-card.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Taskbar Vitals on the Windows taskbar: a GPU hover card and a headset battery card.">
+  <meta property="og:image:alt" content="Taskbar Vitals v2.1.3 Control Center and wireless headset hover card in Glass Dark on Windows 11.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Taskbar Vitals">
   <meta name="twitter:description" content="Wireless battery levels and CPU, GPU, RAM readings on the Windows taskbar. Free and open source.">
   <meta name="twitter:image" content="https://symnistaken.github.io/TaskbarVitals/social-card.png">
-  <meta name="twitter:image:alt" content="Taskbar Vitals on the Windows taskbar: a GPU hover card and a headset battery card.">
+  <meta name="twitter:image:alt" content="Taskbar Vitals v2.1.3 Control Center and wireless headset hover card in Glass Dark on Windows 11.">
   <link rel="icon" type="image/svg+xml" href="docs/readme/logo-dark.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -41,8 +41,8 @@
 
       <nav class="main-nav" aria-label="Primary navigation">
         <a href="#captures">Telemetry</a>
-        <a href="#dashboard">Dashboard</a>
-        <a href="#settings">Settings</a>
+        <a href="#control-center">Control Center</a>
+        <a href="#walkthrough">Demo</a>
         <a href="compatibility.html">Compatibility</a>
         <a href="#security">Security &amp; CLI</a>
       </nav>
@@ -67,8 +67,8 @@
           </summary>
           <nav class="mobile-nav-panel" aria-label="Mobile navigation">
             <a href="#captures">Telemetry &amp; Modes</a>
-            <a href="#dashboard">Device Dashboard</a>
-            <a href="#settings">Settings Panel</a>
+            <a href="#control-center">Control Center</a>
+            <a href="#walkthrough">Video Demo</a>
             <a href="compatibility.html">Compatibility Matrix (85)</a>
             <a href="#security">Security &amp; CLI</a>
           </nav>
@@ -81,9 +81,9 @@
     <section id="top" class="hero">
       <div class="container">
         <div class="hero-copy">
-          <h1>Live hardware vitals and wireless batteries, machined into the Windows taskbar.</h1>
+          <h1>Live hardware vitals and wireless batteries on the Windows taskbar.</h1>
           <p class="hero-lead">
-            Track CPU, RAM, GPU clocks, VRAM, NVMe storage, network throughput, and laptop battery alongside wireless mice, keyboards, headsets, AirPods, and controllers across 85 brand protocols — in one native C++17 binary without vendor bloat.
+            Track CPU, RAM, GPU clocks, VRAM, NVMe storage, network throughput, and laptop battery alongside wireless mice, keyboards, headsets, AirPods, and controllers across 85 brand protocols. One native C++17 binary with a Glass Dark Control Center and zero vendor bloat.
           </p>
 
           <div class="hero-cta-row">
@@ -105,12 +105,19 @@
             Windows 10 / 11 x64 | Per-user install (no admin) | GPL-3.0-or-later | 21 built-in languages | Release <span id="live-version">v2.1.3</span>
           </p>
           <p class="hero-trust">
-            Open-source unsigned installer (if Defender SmartScreen asks, choose <strong>More info &rarr; Run anyway</strong>). Official auto-updates verify ECDSA P-256 <code>SHA256SUMS.txt.sig</code> offline — <a class="inline-link" href="#security">verification details</a>.
+            Open-source unsigned installer (if Defender SmartScreen asks, choose <strong>More info &rarr; Run anyway</strong>). Official auto-updates verify ECDSA P-256 <code>SHA256SUMS.txt.sig</code> offline (<a class="inline-link" href="#security">verification details</a>).
           </p>
         </div>
 
         <div class="sim-shell" aria-label="Interactive Windows taskbar and hover card simulator">
           <div class="sim-controls">
+            <div class="control-group" role="group" aria-label="Taskbar preset">
+              <span class="control-label">Preset</span>
+              <button class="seg-btn" type="button" data-quick-preset="minimal" aria-pressed="false">Minimal</button>
+              <button class="seg-btn" type="button" data-quick-preset="compact" aria-pressed="false">Compact</button>
+              <button class="seg-btn" type="button" data-quick-preset="gamer" aria-pressed="false">Gamer</button>
+            </div>
+
             <div class="control-group" role="group" aria-label="Strip style">
               <span class="control-label">Style</span>
               <button class="seg-btn is-active" type="button" data-style="row" aria-pressed="true">1-Row Bars</button>
@@ -289,13 +296,13 @@
               <strong>Radial Battery Ring Gauges</strong>
               <span>Clean circular arc meters beside the Windows clock with blue charging indicators.</span>
             </button>
-            <button id="cap-tab-hover-gpu" class="mode-btn" type="button" role="tab" aria-selected="false" aria-controls="capture-panel" tabindex="-1" data-capture="hover-gpu">
-              <strong>System 3-Min Sparkline Card</strong>
-              <span>GPU load, °C, board wattage, and core/VRAM clocks rendered natively on hover.</span>
+            <button id="cap-tab-hover-cpu" class="mode-btn" type="button" role="tab" aria-selected="false" aria-controls="capture-panel" tabindex="-1" data-capture="hover-cpu">
+              <strong>CPU 3-Min Sparkline Card (Glass Dark)</strong>
+              <span>Package load, °C, and wattage rendered in Glass Dark right above the taskbar strip.</span>
             </button>
             <button id="cap-tab-hover-dev" class="mode-btn" type="button" role="tab" aria-selected="false" aria-controls="capture-panel" tabindex="-1" data-capture="hover-device">
               <strong>Device 24-Hour Curve &amp; Forecast</strong>
-              <span>Discharge history, conservative remaining runtime estimate, and active receiver details.</span>
+              <span>Discharge history, conservative remaining runtime estimate, and active receiver in Glass Dark.</span>
             </button>
           </div>
 
@@ -331,84 +338,96 @@
       </div>
     </section>
 
-    <section id="dashboard" class="band band-tinted">
+    <section id="control-center" class="band band-tinted">
       <div class="container">
         <div class="section-head">
-          <h2>Native 5-Tab Device Dashboard &amp; 365-day wear analytics</h2>
-          <p>Launch the native Win32 dashboard (<strong>Overview</strong>, <strong>Device Details</strong>, <strong>Battery Comparison</strong>, <strong>Charging History</strong>, and <strong>System Vitals</strong>) from Batteries or any device menu — inspect <code>%/day</code> drain, 30-day CSV exports, and long-term cycle wear.</p>
+          <h2>One Control Center for batteries, telemetry, and alerts</h2>
+          <p>Left-click any taskbar item to open the Windows 11 <strong>Glass Dark</strong> hub. Navigate tabs with <code>Ctrl+1..5</code>, refresh with <code>F5</code> / <code>Ctrl+R</code>, go back with <code>Alt+Left</code> / <code>Backspace</code>, or drag the scrollbar.</p>
         </div>
 
-        <div class="dash-layout">
-          <div class="dash-switcher" role="tablist" aria-orientation="vertical" aria-label="Device Dashboard views">
-            <button id="dash-tab-overview" class="dash-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="dash-panel" tabindex="0" data-dash="overview">
-              <strong>Overview Tab</strong>
-              <span>Connected peripherals with 24-hour micro-sparklines, battery percentages, and connection links.</span>
+        <div class="hub-layout">
+          <div class="hub-tabs" role="tablist" aria-orientation="vertical" aria-label="Control Center tabs">
+            <button id="hub-tab-overview" class="hub-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="hub-panel" tabindex="0" data-hub="overview">
+              <strong>Overview</strong>
+              <span>Live system summary tiles and connected peripherals with 24-hour micro-sparklines.</span>
             </button>
-            <button id="dash-tab-comparison" class="dash-btn" type="button" role="tab" aria-selected="false" aria-controls="dash-panel" tabindex="-1" data-dash="comparison">
-              <strong>Battery Comparison Tab</strong>
-              <span>Rank headsets, mice, and keyboards side-by-side in observed <code>%/day</code> drain rate and full runtime.</span>
+            <button id="hub-tab-chart" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="devices-chart">
+              <strong>Devices &amp; History (Charts)</strong>
+              <span>24h, 7d, and 30d discharge curves, drain rate, 365-day wear stats, and 5-column CSV export.</span>
             </button>
-            <button id="dash-tab-details" class="dash-btn" type="button" role="tab" aria-selected="false" aria-controls="dash-panel" tabindex="-1" data-dash="details">
-              <strong>Device Details &amp; Health</strong>
-              <span>7-day trends, charging session log, 365-day wear tracking (95% to 20% cycles), and 5-column CSV export.</span>
+            <button id="hub-tab-manage" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="devices-manage">
+              <strong>Manage &amp; Order</strong>
+              <span>Show or hide devices, reorder strips, rename gear, manage ignored IDs, and toggle visibility rules.</span>
+            </button>
+            <button id="hub-tab-vitals" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="vitals">
+              <strong>System Vitals</strong>
+              <span>Real-time graphs for CPU, RAM, GPU clocks, VRAM, NVMe storage °C, Network speed test, and Laptop battery.</span>
+            </button>
+            <button id="hub-tab-appearance" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="appearance">
+              <strong>Appearance &amp; Quick Presets</strong>
+              <span>Live taskbar preview, Glass Dark / Fluent Acrylic theme switcher, Minimal / Compact / Gamer presets, and placement.</span>
+            </button>
+            <button id="hub-tab-alerts" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="alerts">
+              <strong>Alerts &amp; Quiet Hours</strong>
+              <span>Charge limits, nightly or full-screen Quiet hours, corner OSD options, and one-click alert sound preview.</span>
+            </button>
+            <button id="hub-tab-acrylic" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="acrylic">
+              <strong>Fluent Acrylic Theme</strong>
+              <span>Switch live between Glass Dark and classic neutral Windows 11 Fluent Acrylic (Dark, Light, or System).</span>
             </button>
           </div>
 
-          <figure id="dash-panel" class="dash-stage" role="tabpanel" aria-labelledby="dash-tab-overview">
-            <img id="dash-img" src="docs/screenshots/dashboard-overview.png" alt="Taskbar Vitals Device Dashboard Overview tab">
-            <figcaption id="dash-cap">
-              <strong>Overview tab:</strong> Brand color bars, sparkline curves, and one-click drill-down into Device Details, Charging History, or System Vitals.
+          <figure id="hub-panel" class="hub-stage" role="tabpanel" aria-labelledby="hub-tab-overview">
+            <img id="hub-img" src="docs/screenshots/hub-overview.png" alt="Taskbar Vitals v2.1.3 Control Center Overview tab in Glass Dark">
+            <figcaption id="hub-cap">
+              <strong>Overview:</strong> Live system metrics sit above peripheral cards with brand colors, 24-hour micro-sparklines, and estimated remaining runtime.
             </figcaption>
           </figure>
+        </div>
+
+        <div class="hub-highlights">
+          <div class="tele-card">
+            <h3>4 Live Themes</h3>
+            <p><strong>Glass Dark</strong> by default, or switch to Fluent Acrylic Dark, Light, or System. Synced to hover cards, quick menu, and corner OSD.</p>
+          </div>
+          <div class="tele-card">
+            <h3>Quiet Hours</h3>
+            <p>Silence alert sounds and desktop notifications during nightly hours (<code>22:00–08:00</code>) or automatically during full-screen apps.</p>
+          </div>
+          <div class="tele-card">
+            <h3>One-Click Presets</h3>
+            <p>Pick <strong>Minimal</strong>, <strong>Compact</strong>, or <strong>Gamer</strong> under Appearance to configure taskbar strips and gaming OSDs in one click.</p>
+          </div>
+          <div class="tele-card">
+            <h3>Shortcuts &amp; Safe Reset</h3>
+            <p>Window geometry is remembered automatically. Export JSON backups or reset defaults without losing language, battery logs, or autostart.</p>
+          </div>
         </div>
       </div>
     </section>
 
-    <section id="settings" class="band">
+    <section id="walkthrough" class="band">
       <div class="container">
         <div class="section-head">
-          <h2>Inside the redesigned Settings Panel</h2>
-          <p>Left-click any strip item to tune indicator toggles, strip order, gaming alerts, or language. <strong>Shift + Click</strong> opens the classic context menu anytime.</p>
+          <h2>Walkthrough: hover cards, Control Center, and live themes</h2>
+          <p>An 18-second tour of the Glass Dark Control Center, live taskbar hover cards, and theme switching in Taskbar Vitals v2.1.3.</p>
         </div>
 
-        <div class="panel-showcase">
-          <div class="panel-tabs-col">
-            <div class="panel-tab-list" role="tablist" aria-orientation="vertical" aria-label="Settings Panel tabs">
-              <button id="set-tab-system" class="panel-tab-btn is-active" role="tab" aria-selected="true" aria-controls="settings-panel" tabindex="0" data-tab="system" type="button">
-                <strong>System (CPU · RAM · GPU)</strong>
-                <span>Live header pills, ↑/↓ card ordering, independent usage / °C / watts / MHz clock toggles, and PawnIO helper setup.</span>
-              </button>
-              <button id="set-tab-storage" class="panel-tab-btn" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1" data-tab="system-storage" type="button">
-                <strong>System (VRAM · Storage · Network)</strong>
-                <span>Monitor NVMe drive temps, run an HTTP Speed Test inside Settings, and choose Standard / Laptop / Strict thermal presets.</span>
-              </button>
-              <button id="set-tab-batteries" class="panel-tab-btn" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1" data-tab="batteries" type="button">
-                <strong>Batteries &amp; Dashboard</strong>
-                <span>Reorder devices, open the 5-tab Dashboard, access 30-day history or ignore menus via <code>⋯</code>, and manage sleeping gear.</span>
-              </button>
-              <button id="set-tab-options" class="panel-tab-btn" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1" data-tab="batteries-options" type="button">
-                <strong>Visibility &amp; Smart Alerts</strong>
-                <span>Dim sleeping devices, move to tray when empty, set charge-limit alerts (80–100%), evening reminders, and game OSDs.</span>
-              </button>
-              <button id="set-tab-appearance" class="panel-tab-btn" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1" data-tab="appearance" type="button">
-                <strong>Appearance &amp; Strip Styles</strong>
-                <span>Place Battery and System strips independently, enable crisp vector icons, 2-row layout, radial rings, and 19 brand accents.</span>
-              </button>
-              <button id="set-tab-general" class="panel-tab-btn" role="tab" aria-selected="false" aria-controls="settings-panel" tabindex="-1" data-tab="general" type="button">
-                <strong>General, Throttle &amp; Pipe</strong>
-                <span>Pick from 21 built-in languages, throttle polling during full-screen games, enable the local JSON pipe, or export/import JSON backups.</span>
-              </button>
-            </div>
+        <figure class="video-stage">
+          <div class="video-frame">
+            <video controls autoplay loop muted playsinline preload="metadata" poster="docs/screenshots/hub-overview.png">
+              <source src="demo.mp4" type="video/mp4">
+              <img src="docs/readme/demo.gif" alt="Taskbar Vitals v2.1.3 demo walkthrough">
+            </video>
           </div>
+          <figcaption>
+            <strong>Built with native Win32 &amp; DirectComposition:</strong> Live hover cards above the Windows 11 taskbar, 30-day battery charts, system vitals, Quiet hours, and theme switching.
+          </figcaption>
+        </figure>
 
-          <div class="panel-stage-col">
-            <figure id="settings-panel" class="panel-shot-wrap" role="tabpanel" aria-labelledby="set-tab-system">
-              <img id="panel-shot-img" src="docs/screenshots/panel-system.png" alt="Taskbar Vitals Settings Panel System tab screenshot">
-              <figcaption id="panel-shot-cap">
-                <strong>System tab:</strong> Live summary pills (<code>12% · 65 °C · 21 W</code>) update alongside independent indicator switches and PawnIO helper management.
-              </figcaption>
-            </figure>
-          </div>
+        <div class="video-actions">
+          <a class="btn btn-primary" href="https://github.com/symNistaken/TaskbarVitals/releases/latest">Download Taskbar Vitals v2.1.3</a>
+          <a class="btn btn-secondary" href="https://github.com/symNistaken/TaskbarVitals/releases/tag/v2.1.3" target="_blank" rel="noopener">View v2.1.3 Release Notes</a>
         </div>
       </div>
     </section>
@@ -417,7 +436,7 @@
       <div class="container">
         <div class="section-head">
           <h2>Supported hardware across 85 families</h2>
-          <p>Strictly read-only HID, USB, Bluetooth / AAP L2CAP, BLE, RFCOMM, and serial drivers backed by an instant <code>HidEventListener</code> wake engine. Powered directly by <a class="inline-link" href="devices.json">devices.json</a>.</p>
+          <p>Strictly read-only HID, USB, Bluetooth / AAP L2CAP, BLE, RFCOMM, and serial drivers backed by an instant <code>HidEventListener</code> wake engine. Powered by <a class="inline-link" href="devices.json">devices.json</a>.</p>
         </div>
 
         <div class="hw-toolbar">

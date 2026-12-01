@@ -1,16 +1,16 @@
 :root {
-  --bg: #0a0d12;
-  --bg-tinted: #0f141c;
-  --surface: #131924;
-  --surface-2: #18202e;
-  --surface-hover: #1d2738;
-  --border: #222c3c;
-  --border-strong: #334157;
+  --bg: #090d14;
+  --bg-tinted: #0d131d;
+  --surface: #111824;
+  --surface-2: #161f2e;
+  --surface-hover: #1c273a;
+  --border: #202b3d;
+  --border-strong: #32425c;
   --fg: #eef2f7;
   --fg-muted: #93a1b5;
-  --accent: #38bdf8;
+  --accent: #4cc2ff;
   --accent-fg: #06131f;
-  --accent-soft: rgba(56, 189, 248, 0.12);
+  --accent-soft: rgba(76, 194, 255, 0.13);
   --amber: #f59e0b;
   --red: #f87171;
   --green: #34d399;
@@ -21,7 +21,7 @@
   --ssd: #eab308;
   --net: #38bdf8;
   --sysbat: #2dd4bf;
-  --shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  --shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: 'IBM Plex Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
@@ -275,8 +275,7 @@ code {
 .btn:active,
 .seg-btn:active,
 .mode-btn:active,
-.dash-btn:active,
-.panel-tab-btn:active,
+.hub-btn:active,
 .copy-btn:active {
   transform: scale(0.97);
 }
@@ -459,10 +458,11 @@ h1 {
   width: min(320px, 100%);
   padding: 14px 16px;
   border-radius: 10px;
-  background: #1f2229;
-  border: 1px solid #353b48;
+  background: rgba(16, 22, 32, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   color: #f3f5f8;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 40px rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(14px);
   transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
 }
 
@@ -470,6 +470,7 @@ h1 {
   background: #ffffff;
   border-color: #cbd5e1;
   color: #161b22;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
 }
 
 .sim-card-head {
@@ -645,8 +646,15 @@ h1 {
 .desktop-stage[data-style="ring"] .bat-item .strip-val,
 .desktop-stage[data-style="ring"] .bat-item .bolt-ico,
 .desktop-stage[data-style="ring"] .bat-item .mini-bar,
-.desktop-stage[data-style="tworow"] .mini-bar {
+.desktop-stage[data-style="tworow"] .mini-bar,
+.desktop-stage[data-quick-preset="minimal"] .bat-item .mini-bar {
   display: none;
+}
+
+#strip-system[hidden],
+.strip-item[hidden],
+.capture-media img[hidden] {
+  display: none !important;
 }
 
 .ring-gauge {
@@ -803,10 +811,9 @@ h1 {
   color: var(--fg-muted);
 }
 
-/* Showcases (Taskbar Captures + Dashboard + Settings) */
+/* Showcases (Taskbar Captures + Unified Control Center + Video Walkthrough) */
 .showcase-grid,
-.dash-layout,
-.panel-showcase {
+.hub-layout {
   display: grid;
   gap: 24px;
   align-items: start;
@@ -816,27 +823,21 @@ h1 {
   grid-template-columns: 360px 1fr;
 }
 
-.dash-layout {
-  grid-template-columns: 340px 1fr;
-}
-
-.panel-showcase {
-  grid-template-columns: 1fr 410px;
+.hub-layout {
+  grid-template-columns: 330px 1fr;
 }
 
 .capture-selector,
-.dash-switcher,
-.panel-tab-list {
+.hub-tabs {
   display: flex;
   flex-direction: column;
   gap: 9px;
 }
 
 .mode-btn,
-.dash-btn,
-.panel-tab-btn {
+.hub-btn {
   text-align: left;
-  padding: 14px 16px;
+  padding: 13px 16px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -850,39 +851,34 @@ h1 {
 }
 
 .mode-btn strong,
-.dash-btn strong,
-.panel-tab-btn strong {
-  font-size: 0.98rem;
+.hub-btn strong {
+  font-size: 0.96rem;
   font-weight: 600;
 }
 
 .mode-btn span,
-.dash-btn span,
-.panel-tab-btn span {
-  font-size: 0.88rem;
+.hub-btn span {
+  font-size: 0.86rem;
   color: var(--fg-muted);
 }
 
 .mode-btn.is-active,
-.dash-btn.is-active,
-.panel-tab-btn.is-active {
+.hub-btn.is-active {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
 
 .capture-stage,
-.dash-stage,
-.panel-shot-wrap {
+.hub-stage {
   margin: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow);
   overflow: hidden;
 }
 
-.dash-stage,
-.panel-shot-wrap {
+.hub-stage {
   padding: 16px;
 }
 
@@ -894,20 +890,18 @@ h1 {
   justify-content: center;
   gap: 14px;
   padding: 20px;
-  background: #0d1118;
+  background: #0b0f17;
 }
 
 .capture-media img,
-.dash-stage img,
-.panel-shot-wrap img {
+.hub-stage img {
   max-width: 100%;
   height: auto;
-  border-radius: 6px;
+  border-radius: 8px;
   display: block;
 }
 
-.dash-stage img,
-.panel-shot-wrap img {
+.hub-stage img {
   width: 100%;
   border: 1px solid var(--border);
 }
@@ -920,25 +914,60 @@ h1 {
   color: var(--fg-muted);
 }
 
-.dash-stage figcaption,
-.panel-shot-wrap figcaption {
+.hub-stage figcaption,
+.video-stage figcaption {
   margin-top: 12px;
   font-size: 0.9rem;
   color: var(--fg-muted);
 }
 
 .capture-stage figcaption strong,
-.dash-stage figcaption strong,
-.panel-shot-wrap figcaption strong {
+.hub-stage figcaption strong,
+.video-stage figcaption strong {
   color: var(--fg);
 }
 
-/* Telemetry 4-column architecture strip */
-.telemetry-grid {
+/* 4-column Feature & Architecture Grids */
+.telemetry-grid,
+.hub-highlights {
   margin-top: 28px;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 14px;
+}
+
+/* Video Walkthrough Section */
+.video-stage {
+  margin: 0 auto;
+  max-width: 960px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow);
+}
+
+.video-frame {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #070b11;
+}
+
+.video-frame video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #090d14;
+}
+
+.video-actions {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
 
 .tele-card {
@@ -1473,15 +1502,15 @@ h1 {
 }
 
 @media (max-width: 1020px) {
-  .telemetry-grid {
+  .telemetry-grid,
+  .hub-highlights {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
 @media (max-width: 940px) {
   .showcase-grid,
-  .dash-layout,
-  .panel-showcase,
+  .hub-layout,
   .ledger-grid {
     grid-template-columns: 1fr;
   }
@@ -1540,7 +1569,8 @@ h1 {
 }
 
 @media (max-width: 560px) {
-  .telemetry-grid {
+  .telemetry-grid,
+  .hub-highlights {
     grid-template-columns: 1fr;
   }
 

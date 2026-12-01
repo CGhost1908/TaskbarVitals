@@ -46,7 +46,12 @@
   const valSysBat = document.getElementById("val-sysbat");
 
   const itemCpu = document.getElementById("item-cpu");
+  const itemRam = document.getElementById("item-ram");
   const itemGpu = document.getElementById("item-gpu");
+  const itemVram = document.getElementById("item-vram");
+  const itemSsd = document.getElementById("item-ssd");
+  const itemNet = document.getElementById("item-net");
+  const itemBat = document.getElementById("item-bat");
   const barCpu = document.getElementById("bar-cpu").firstElementChild;
   const barRam = document.getElementById("bar-ram").firstElementChild;
   const barGpu = document.getElementById("bar-gpu").firstElementChild;
@@ -58,6 +63,7 @@
     style: "row",
     layout: "dual",
     preset: "normal",
+    quickPreset: "",
     inspected: "gpu",
   };
 
@@ -253,7 +259,17 @@
     if (p.gpuHeat) itemGpu.classList.add(p.gpuHeat);
 
     stage.setAttribute("data-style", simState.style);
+    if (simState.quickPreset) stage.setAttribute("data-quick-preset", simState.quickPreset);
+    else stage.removeAttribute("data-quick-preset");
     taskbar.setAttribute("data-layout", simState.layout);
+
+    const isMinimal = simState.quickPreset === "minimal";
+    const isCompact = simState.quickPreset === "compact";
+    stripSys.hidden = isMinimal;
+    [itemCpu, itemRam].forEach((el) => { if (el) el.hidden = isMinimal; });
+    [itemGpu, itemVram, itemSsd, itemNet, itemBat].forEach((el) => {
+      if (el) el.hidden = isMinimal || isCompact;
+    });
 
     const rightBox = document.querySelector(".taskbar-right");
     const centerIcons = document.querySelector(".taskbar-center-icons");
@@ -276,8 +292,53 @@
     });
   }
 
+  function clearQuickPreset() {
+    simState.quickPreset = "";
+    syncSegGroup("[data-quick-preset]", null);
+  }
+
+  function setInspectedMetric(key) {
+    const target = document.querySelector(`[data-inspect="${key}"]`);
+    if (!target) return;
+    document.querySelectorAll("[data-inspect]").forEach((b) => b.classList.remove("is-inspected"));
+    target.classList.add("is-inspected");
+    simState.inspected = key;
+  }
+
+  document.querySelectorAll("[data-quick-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.quickPreset;
+      syncSegGroup("[data-quick-preset]", btn);
+      simState.quickPreset = mode;
+      simState.layout = "dual";
+      syncSegGroup("[data-layout]", document.querySelector('[data-layout="dual"]'));
+
+      if (mode === "minimal") {
+        simState.style = "row";
+        simState.preset = "normal";
+        syncSegGroup("[data-style]", document.querySelector('[data-style="row"]'));
+        syncSegGroup("[data-preset]", document.querySelector('[data-preset="normal"]'));
+        setInspectedMetric("headset");
+      } else if (mode === "compact") {
+        simState.style = "tworow";
+        simState.preset = "normal";
+        syncSegGroup("[data-style]", document.querySelector('[data-style="tworow"]'));
+        syncSegGroup("[data-preset]", document.querySelector('[data-preset="normal"]'));
+        setInspectedMetric("cpu");
+      } else if (mode === "gamer") {
+        simState.style = "tworow";
+        simState.preset = "elevated";
+        syncSegGroup("[data-style]", document.querySelector('[data-style="tworow"]'));
+        syncSegGroup("[data-preset]", document.querySelector('[data-preset="elevated"]'));
+        setInspectedMetric("gpu");
+      }
+      renderSim();
+    });
+  });
+
   document.querySelectorAll("[data-style]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      clearQuickPreset();
       syncSegGroup("[data-style]", btn);
       simState.style = btn.dataset.style;
       renderSim();
@@ -286,6 +347,7 @@
 
   document.querySelectorAll("[data-layout]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      clearQuickPreset();
       syncSegGroup("[data-layout]", btn);
       simState.layout = btn.dataset.layout;
       renderSim();
@@ -294,6 +356,7 @@
 
   document.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      clearQuickPreset();
       syncSegGroup("[data-preset]", btn);
       simState.preset = btn.dataset.preset;
       renderSim();
@@ -391,19 +454,19 @@
       alt2: "",
       cap: "<strong>Radial Ring Style:</strong> Replaces text percentages with clean circular arc gauges and blue charging arcs beside the notification clock.",
     },
-    "hover-gpu": {
-      src: "docs/screenshots/hover-gpu.png",
-      alt: "GPU rich hover card showing 3-minute sparkline and 2655/8001 MHz clocks",
+    "hover-cpu": {
+      src: "docs/screenshots/hover-cpu.png",
+      alt: "Glass Dark CPU rich hover card showing 12% load, 64 °C, 20 W, and 3-minute live sparkline above the taskbar strip",
       src2: "",
       alt2: "",
-      cap: "<strong>3-Minute System Sparkline Card:</strong> Hovering GPU shows adapter name, core/VRAM clocks (2655/8001 MHz), load bar, and live 3-minute waveform.",
+      cap: "<strong>CPU 3-Minute Sparkline Card (Glass Dark):</strong> Hovering any system metric shows live wattage, temperature, load bar, and 3-minute waveform.",
     },
     "hover-device": {
       src: "docs/screenshots/hover-device.png",
-      alt: "Razer Viper V3 Pro rich hover card showing 24-hour discharge curve and ~3 d 20 h runtime forecast",
+      alt: "Glass Dark Razer Barracuda X (2022) hover card showing 40%, 24-hour discharge curve, and ~3 d 12 h runtime forecast above the taskbar strip",
       src2: "",
       alt2: "",
-      cap: "<strong>24-Hour Discharge &amp; Forecast Card:</strong> Hovering any peripheral plots 24-hour battery discharge alongside a conservative time-to-empty dashed forecast.",
+      cap: "<strong>24-Hour Discharge &amp; Forecast Card (Glass Dark):</strong> Hovering any peripheral plots 24-hour discharge alongside a conservative remaining-runtime forecast.",
     },
   };
 
@@ -422,77 +485,53 @@
     capText.innerHTML = info.cap;
   });
 
-  // 4. Device Dashboard View Switcher
-  const dashImg = document.getElementById("dash-img");
-  const dashCap = document.getElementById("dash-cap");
-  const dashMeta = {
+  // 4. Unified Control Center Tab Switcher
+  const hubImg = document.getElementById("hub-img");
+  const hubCap = document.getElementById("hub-cap");
+  const hubMeta = {
     overview: {
-      src: "docs/screenshots/dashboard-overview.png",
-      alt: "Taskbar Vitals Device Dashboard Overview tab",
-      cap: "<strong>Overview tab:</strong> Live device cards with brand colors, micro-sparklines, and connection status across mice, keyboards, and headsets.",
+      src: "docs/screenshots/hub-overview.png",
+      alt: "Taskbar Vitals v2.1.3 Control Center Overview tab in Glass Dark",
+      cap: "<strong>Overview:</strong> Live system metrics sit above peripheral cards with brand colors, 24-hour micro-sparklines, and estimated remaining runtime.",
     },
-    comparison: {
-      src: "docs/screenshots/dashboard-comparison.png",
-      alt: "Taskbar Vitals Battery Consumption Comparison tab showing percent-per-day drain rate and estimated full runtime",
-      cap: "<strong>Battery Comparison tab:</strong> Compare peripheral efficiency side-by-side in observed <code>%/day</code> drain rate and full-charge runtime.",
+    "devices-chart": {
+      src: "docs/screenshots/hub-devices-chart.png",
+      alt: "Control Center Devices & History Details & Chart sub-tab",
+      cap: "<strong>Devices &amp; History (Charts):</strong> Inspect 24h, 7d, and 30d discharge curves, %/hr drain rates, 365-day wear stats, and export 5-column CSV logs.",
     },
-    details: {
-      src: "docs/screenshots/dashboard-details.png",
-      alt: "Taskbar Vitals Device Details tab with 7-day trend, runtime estimate, battery health, and charging sessions",
-      cap: "<strong>Device Details &amp; Health:</strong> Inspect 7-day discharge trends, full-charge runtime estimates, 365-day wear health, and recent charging sessions.",
+    "devices-manage": {
+      src: "docs/screenshots/hub-devices-manage.png",
+      alt: "Control Center Devices & History Manage & Order sub-tab",
+      cap: "<strong>Manage &amp; Order:</strong> Toggle devices on the strip, reorder them left/right, rename via the <code>⋯</code> page, or manage ignored gear.",
     },
-  };
-
-  wireTablist(".dash-switcher", (btn) => {
-    const info = dashMeta[btn.dataset.dash];
-    if (!info) return;
-    dashImg.src = info.src;
-    dashImg.alt = info.alt;
-    dashCap.innerHTML = info.cap;
-  });
-
-  // 5. Settings Panel Tab Switcher
-  const panelShot = document.getElementById("panel-shot-img");
-  const panelCap = document.getElementById("panel-shot-cap");
-  const tabMeta = {
-    system: {
-      src: "docs/screenshots/panel-system.png",
-      alt: "Settings Panel System tab showing CPU, RAM, and GPU clock toggles",
-      cap: "<strong>System tab:</strong> Live header pills (<code>12% · 65 °C · 21 W</code>), independent usage / °C / watts / MHz clock switches, and PawnIO helper setup.",
-    },
-    "system-storage": {
-      src: "docs/screenshots/panel-system-storage.png",
-      alt: "Settings Panel System tab lower cards showing VRAM, NVMe Storage temperature, Network speed test, and thermal alerts",
-      cap: "<strong>VRAM, Storage &amp; Network:</strong> Zero-admin NVMe temperature/GB monitoring, built-in HTTP Speed Test, and high-temperature warning thresholds.",
-    },
-    batteries: {
-      src: "docs/screenshots/panel-batteries.png",
-      alt: "Settings Panel Batteries tab showing Device dashboard launch button and visibility controls",
-      cap: "<strong>Batteries tab:</strong> Live device rows with <code>↑</code>/<code>↓</code> reorder buttons, per-device <code>⋯</code> menus, <strong>Device dashboard...</strong>, and visibility toggles.",
-    },
-    "batteries-options": {
-      src: "docs/screenshots/panel-batteries-options.png",
-      alt: "Settings Panel Visibility and Battery alerts section",
-      cap: "<strong>Visibility &amp; Alerts:</strong> Dim sleeping devices, move to tray when empty, record 30-day battery history, and set charge-limit alerts.",
+    vitals: {
+      src: "docs/screenshots/hub-vitals.png",
+      alt: "Control Center System Vitals Live Monitor tab",
+      cap: "<strong>System Vitals:</strong> Live charts for CPU, RAM, GPU clocks &amp; VRAM, NVMe storage temperature, Network throughput (with built-in speed test), and Laptop battery.",
     },
     appearance: {
-      src: "docs/screenshots/panel-appearance.png",
-      alt: "Settings Panel Appearance tab showing Dual-strip positioning and Style toggles",
-      cap: "<strong>Appearance tab:</strong> Independent Dual-strip placement, crisp vector icons, compact 2-row layout, stacked icons, and radial battery rings.",
+      src: "docs/screenshots/hub-appearance.png",
+      alt: "Control Center Appearance tab showing Live taskbar preview, Glass Dark theme, and Quick presets",
+      cap: "<strong>Appearance &amp; Quick Presets:</strong> Live taskbar preview updates as you switch window theme, Minimal / Compact / Gamer preset, strip position, or icon style.",
     },
-    general: {
-      src: "docs/screenshots/panel-general.png",
-      alt: "Settings Panel General tab showing full-screen polling throttle, Local JSON pipe, and Export/Import settings",
-      cap: "<strong>General tab:</strong> 21 built-in languages, <strong>Poll less during full-screen games</strong>, Local JSON pipe, signed updates, and Export/Import settings.",
+    alerts: {
+      src: "docs/screenshots/hub-settings-alerts.png",
+      alt: "Control Center Settings Alerts sub-tab showing Quiet hours and Test in-game alert & sound",
+      cap: "<strong>Alerts &amp; Quiet Hours:</strong> Configure charge limits, silence nights or full-screen apps via Quiet hours, and preview corner OSD + sound live.",
+    },
+    acrylic: {
+      src: "docs/screenshots/hub-theme-acrylic.png",
+      alt: "Control Center in Fluent Acrylic Dark window theme",
+      cap: "<strong>Fluent Acrylic Theme:</strong> Switch live between Glass Dark (default) and classic Windows 11 translucent Fluent Acrylic (Dark, Light, or System).",
     },
   };
 
-  wireTablist(".panel-tab-list", (btn) => {
-    const info = tabMeta[btn.dataset.tab];
+  wireTablist(".hub-tabs", (btn) => {
+    const info = hubMeta[btn.dataset.hub];
     if (!info) return;
-    panelShot.src = info.src;
-    panelShot.alt = info.alt;
-    panelCap.innerHTML = info.cap;
+    hubImg.src = info.src;
+    hubImg.alt = info.alt;
+    hubCap.innerHTML = info.cap;
   });
 
   // 6. Hardware Explorer powered by ./devices.json with full multi-category mapping
