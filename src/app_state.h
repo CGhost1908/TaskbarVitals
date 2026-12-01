@@ -19,10 +19,12 @@
 #include "device_aliases.h"
 #include "devices.h"
 #include "diskmon.h"
+#include "fluent_ui.h"
 #include "gpumon.h"
 #include "laptopbat.h"
 #include "netmon.h"
 #include "osd_policy.h"
+#include "quiet_hours.h"
 #include "refresh_policy.h"
 #include "sysmon.h"
 #include "system_order.h"
@@ -184,6 +186,8 @@ extern bool g_settingsDialogOpen;
 extern osd_policy::OsdMode g_osdMode;
 extern osd_policy::OsdCorner g_osdCorner;
 extern alerts::AlertSound g_alertSound;
+extern quiet_hours::Mode g_quietHours;
+extern fluent::ThemePreset g_uiTheme;
 extern std::deque<VitalPoint> g_cpuHist, g_ramHist, g_gpuHist, g_vramHist, g_diskHist, g_netHist, g_batHist;
 extern SysTraySlot g_sysTray[7];
 extern std::map<std::wstring, TrayEntry> g_entries;
@@ -232,6 +236,7 @@ void UpdateStatusSnapshot();
 bool SplitStrips();
 void SyncVitalsStrip();
 dashboard::VitalsSnapshot BuildDashboardVitals();
+dashboard::PreviewState BuildPreviewState();
 void StartNetSpeedTest();
 
 }  // namespace app

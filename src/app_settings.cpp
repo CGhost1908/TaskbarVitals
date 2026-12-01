@@ -26,7 +26,6 @@
 #include "netmon.h"
 #include "notifications.h"
 #include "osd_policy.h"
-#include "panel.h"
 #include "settings_port.h"
 #include "sysmon.h"
 #include "system_order.h"
@@ -311,6 +310,16 @@ void SaveAlertSound(alerts::AlertSound mode) {
     DWORD v = static_cast<DWORD>(mode);
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"AlertSound", REG_DWORD, &v, sizeof(v));
 }
+quiet_hours::Mode LoadQuietHours() {
+    DWORD v = 0, sz = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"QuietHours", RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
+        return quiet_hours::Mode::Off;
+    return quiet_hours::ClampMode(v <= static_cast<DWORD>(quiet_hours::kModeCount) ? static_cast<int>(v) : 0);
+}
+void SaveQuietHours(quiet_hours::Mode mode) {
+    DWORD v = static_cast<DWORD>(mode);
+    RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"QuietHours", REG_DWORD, &v, sizeof(v));
+}
 int LoadEveningReminderHour() {
     DWORD v = 0, sz = sizeof(v);
     if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"EveningReminderHour", RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
@@ -333,6 +342,16 @@ void SaveEveningReminderLastCycle(int cycleDate) {
 }
 void SavePollLessFullscreen(bool on) { SaveBoolSetting(L"PollLessFullscreen", on); }
 void SaveLocalApiPipe(bool on) { SaveBoolSetting(L"LocalApiPipe", on); }
+fluent::ThemePreset LoadUiTheme() {
+    DWORD v = 0, sz = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, L"UiTheme", RRF_RT_REG_DWORD, nullptr, &v, &sz) != ERROR_SUCCESS)
+        return fluent::ThemePreset::GlassDark;
+    return fluent::ClampThemePreset(v <= 3 ? static_cast<int>(v) : 0);
+}
+void SaveUiTheme(fluent::ThemePreset preset) {
+    DWORD v = static_cast<DWORD>(preset);
+    RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"UiTheme", REG_DWORD, &v, sizeof(v));
+}
 
 bool AutostartEnabled() {
     wchar_t buf[MAX_PATH * 2];
@@ -436,7 +455,9 @@ settings_port::SettingsSnapshot BuildCurrentSettingsSnapshot() {
     s.inGameAlerts = static_cast<int>(g_osdMode);
     s.inGameAlertCorner = static_cast<int>(g_osdCorner);
     s.alertSound = static_cast<int>(g_alertSound);
+    s.quietHours = static_cast<int>(g_quietHours);
     s.eveningReminderHour = g_eveningReminderHour;
+    s.uiTheme = static_cast<int>(g_uiTheme);
     s.systemOrder = g_systemOrder;
 
     s.widgetMonitor = g_widgetMonitor;
@@ -512,7 +533,9 @@ void ApplyImportedSettings(const settings_port::ParsedSettings& parsed) {
     if (has.inGameAlerts) SetOsdMode(osd_policy::ClampOsdMode(v.inGameAlerts));
     if (has.inGameAlertCorner) SetOsdCorner(osd_policy::ClampOsdCorner(v.inGameAlertCorner));
     if (has.alertSound) SetAlertSound(alerts::ClampAlertSound(v.alertSound));
+    if (has.quietHours) SetQuietHours(quiet_hours::ClampMode(v.quietHours));
     if (has.eveningReminderHour) SetEveningReminderHour(v.eveningReminderHour);
+    if (has.uiTheme) SetUiTheme(fluent::ClampThemePreset(v.uiTheme));
     if (has.systemOrder) {
         g_systemOrder = v.systemOrder;
         SaveSystemOrder();
@@ -571,8 +594,64 @@ void ApplyImportedSettings(const settings_port::ParsedSettings& parsed) {
     UpdateSystemTrayIcons();
     UpdatePlaceholder();
     RefreshLiveApiSnapshot();
-    panel::Refresh();
+    dashboard::RefreshSettings();
     SetEvent(g_refreshEvt);
+}
+
+void ResetSettingsToDefaults() {
+    if (g_settingsDialogOpen) return;
+    g_settingsDialogOpen = true;
+    const int choice = MessageBoxW(
+        DialogOwner(),
+        T(L"Reset all Taskbar Vitals settings to their defaults?\n\nYour language, battery history, and Windows startup setting will be kept."),
+        T(L"Reset settings to defaults"),
+        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND);
+    if (choice == IDYES) {
+        if (g_myFinder) {
+            g_myFinder = false;
+            SaveBoolSetting(L"MyFinderWidget", false);
+            widget::SetMyFinder(false);
+            widget::Destroy();
+            vitals_strip::Destroy();
+            g_useWidget = false;
+        }
+        settings_port::ParsedSettings parsed;
+        parsed.values = settings_port::SettingsSnapshot{};
+        for (const auto& b : SettingsBoolBindings()) parsed.has.*(b.pres) = true;
+        parsed.has.showCpuTemp = true;
+        parsed.has.autoCheckUpdates = true;
+        parsed.has.pollLessFullscreen = true;
+        parsed.has.localApiPipe = true;
+        parsed.has.taskbarOffset = true;
+        parsed.has.verticalPlace = true;
+        parsed.has.pollIntervalSeconds = true;
+        parsed.has.systemPollSeconds = true;
+        parsed.has.tempColorPreset = true;
+        parsed.has.tempAlertCelsius = true;
+        parsed.has.chargeLimitAlert = true;
+        parsed.has.inGameAlerts = true;
+        parsed.has.inGameAlertCorner = true;
+        parsed.has.alertSound = true;
+        parsed.has.quietHours = true;
+        parsed.has.eveningReminderHour = true;
+        parsed.has.uiTheme = true;
+        parsed.has.systemOrder = true;
+        parsed.has.widgetMonitor = true;
+        // Intentionally preserve current UI language (parsed.has.language = false).
+        parsed.has.language = false;
+        parsed.has.ignoreDevices = true;
+        parsed.has.hiddenDevices = true;
+        parsed.has.deviceOrder = true;
+        parsed.has.deviceAliases = true;
+        parsed.has.alertThresholds = true;
+
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"DashboardRect");
+        RegDeleteKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"DashboardMaximized");
+        ApplyImportedSettings(parsed);
+        MessageBoxW(DialogOwner(), T(L"Settings have been reset to defaults."),
+                    T(L"Reset settings to defaults"), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    }
+    g_settingsDialogOpen = false;
 }
 
 void ExportSettings() {

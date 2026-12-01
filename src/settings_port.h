@@ -8,6 +8,7 @@
 #include "json_output.h"
 #include "osd_policy.h"
 #include "platform_compat.h"
+#include "quiet_hours.h"
 #include "sysmon.h"
 #include "system_order.h"
 
@@ -100,7 +101,9 @@ struct SettingsSnapshot {
     int inGameAlerts = 1;
     int inGameAlertCorner = 0;
     int alertSound = 0;
+    int quietHours = 0;
     int eveningReminderHour = 0;
+    int uiTheme = 0;
     std::vector<int> systemOrder{ 0, 1, 2, 3, 4, 5, 6 };
 
     // Strings & collections
@@ -173,7 +176,9 @@ struct SettingsPresence {
     bool inGameAlerts = false;
     bool inGameAlertCorner = false;
     bool alertSound = false;
+    bool quietHours = false;
     bool eveningReminderHour = false;
+    bool uiTheme = false;
     bool systemOrder = false;
 
     bool widgetMonitor = false;
@@ -306,6 +311,14 @@ inline bool ValidOsdCorner(int v) {
 
 inline bool ValidAlertSound(int v) {
     return v == 0 || v == 1;
+}
+
+inline bool ValidQuietHours(int v) {
+    return v >= 0 && v < quiet_hours::kModeCount;
+}
+
+inline bool ValidUiTheme(int v) {
+    return v >= 0 && v <= 3;
 }
 
 inline bool ValidEveningReminderHour(int v) {
@@ -734,7 +747,9 @@ inline std::string SettingsToJson(const SettingsSnapshot& s) {
     lines.push_back("  \"InGameAlerts\": " + std::to_string(s.inGameAlerts));
     lines.push_back("  \"InGameAlertCorner\": " + std::to_string(s.inGameAlertCorner));
     lines.push_back("  \"AlertSound\": " + std::to_string(s.alertSound));
+    lines.push_back("  \"QuietHours\": " + std::to_string(s.quietHours));
     lines.push_back("  \"EveningReminderHour\": " + std::to_string(s.eveningReminderHour));
+    lines.push_back("  \"UiTheme\": " + std::to_string(s.uiTheme));
 
     {
         const std::vector<int> normOrder =
@@ -866,8 +881,12 @@ inline bool ParseSettingsJson(const std::string& json, ParsedSettings& out) {
             acceptInt(val, detail::ValidOsdCorner, out.values.inGameAlertCorner, out.has.inGameAlertCorner);
         } else if (key == "AlertSound") {
             acceptInt(val, detail::ValidAlertSound, out.values.alertSound, out.has.alertSound);
+        } else if (key == "QuietHours") {
+            acceptInt(val, detail::ValidQuietHours, out.values.quietHours, out.has.quietHours);
         } else if (key == "EveningReminderHour") {
             acceptInt(val, detail::ValidEveningReminderHour, out.values.eveningReminderHour, out.has.eveningReminderHour);
+        } else if (key == "UiTheme") {
+            acceptInt(val, detail::ValidUiTheme, out.values.uiTheme, out.has.uiTheme);
         } else if (key == "SystemOrder") {
             if (detail::ParseSystemOrderValue(val, out.values.systemOrder)) {
                 out.has.systemOrder = true;

@@ -18,9 +18,11 @@
 #include "battery_history.h"
 #include "charge_estimate.h"
 #include "evening_reminder.h"
+#include "fluent_ui.h"
 #include "i18n.h"
 #include "osd_overlay.h"
 #include "osd_policy.h"
+#include "quiet_hours.h"
 #include "reading_freshness.h"
 #include "refresh_policy.h"
 #include "widget.h"
@@ -143,7 +145,19 @@ void TrayDelete(UINT uid) {
     Shell_NotifyIconW(NIM_DELETE, &nid);
 }
 
+bool IsQuietActive() {
+    if (g_quietHours == quiet_hours::Mode::Off) return false;
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    bool fs = false;
+    if (g_quietHours == quiet_hours::Mode::FullscreenOnly) {
+        fs = refresh_policy::IsActiveFullscreen(osd_overlay::IsForegroundFullscreen(), QueryNotificationState());
+    }
+    return quiet_hours::IsQuietNow(g_quietHours, static_cast<int>(st.wHour), fs);
+}
+
 void ShowTextNotification(const std::wstring& title, const std::wstring& message) {
+    if (IsQuietActive()) return;
     // Windows notification balloons need a tray icon. Keep a temporary one long enough for the shell
     // to display the notification, then remove it.
     if (!g_placeholderIcon) g_placeholderIcon = RenderIcon(L"-", -1, Foreground(), Foreground(), true);
@@ -153,6 +167,7 @@ void ShowTextNotification(const std::wstring& title, const std::wstring& message
 }
 
 void ShowNotification(TrayEntry& e, const std::wstring& title, const std::wstring& message) {
+    if (IsQuietActive()) return;
     if (!g_useWidget && e.added) {
         TrayCall(NIM_MODIFY, e.uid, e.icon, DisplayName(e) + L"\n" + StatusText(e), title.c_str(), message);
         return;
@@ -173,7 +188,8 @@ void FreeAlertSoundLib() {
     g_playSound = nullptr;
 }
 
-void PlayBatteryAlertSound(alerts::AlertKind kind = alerts::AlertKind::BatteryLow) {
+void PlayBatteryAlertSound(alerts::AlertKind kind = alerts::AlertKind::BatteryLow, bool ignoreQuiet = false) {
+    if (!ignoreQuiet && IsQuietActive()) return;
     if (!alerts::ShouldPlayAlertSound(g_alertSound, kind)) return;
     if (!g_playSound) {
         if (!g_winmm) g_winmm = LoadLibraryExW(L"winmm.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -208,10 +224,11 @@ void ShowBatteryAlert(TrayEntry& e, alerts::LowAlert level) {
         if (osd_policy::ShouldShowOsd(g_osdMode, activeFs)) {
             const Accent ac = AccentFor(e.st);
             const bool hasAccent = ac != Accent::None;
-            const COLORREF accentColor = hasAccent ? AccentColorRef(ac, g_lightTaskbar) : 0;
+            const bool osdLight = fluent::ResolveLightTheme(g_uiTheme, g_lightTaskbar);
+            const COLORREF accentColor = hasAccent ? AccentColorRef(ac, osdLight) : 0;
             const wchar_t glyph = widget::DeviceGlyph(e.st.kind, e.st.via == L"Bluetooth");
             osd_overlay::Show(g_inst, glyph, DisplayName(e), e.st.percent, g_osdMode, g_osdCorner,
-                              state, g_lightTaskbar, accentColor, hasAccent);
+                              state, g_lightTaskbar, accentColor, hasAccent, static_cast<int>(g_uiTheme));
         }
     }
 }
@@ -232,6 +249,28 @@ void ShowChargeLimitAlert(TrayEntry& e) {
 void ShowShortRuntimeAlert(TrayEntry& e, const std::wstring& left) {
     ShowNotification(e, T(L"Charge today"), TF(L"{name} may run out in {time}", { { L"name", DisplayName(e) }, { L"time", left } }));
     PlayBatteryAlertSound(alerts::AlertKind::ShortRuntime);
+}
+
+void TestAlertAndSound() {
+    std::vector<TrayEntry*> list = OrderedEntries(true);
+    if (list.empty()) list = OrderedEntries(false);
+    const bool osdLight = fluent::ResolveLightTheme(g_uiTheme, g_lightTaskbar);
+    wchar_t glyph = 0xE962;
+    std::wstring name = L"Taskbar Vitals";
+    bool hasAccent = false;
+    COLORREF accentColor = 0;
+    if (!list.empty()) {
+        const TrayEntry& e = *list.front();
+        glyph = widget::DeviceGlyph(e.st.kind, e.st.via == L"Bluetooth");
+        name = DisplayName(e);
+        const Accent ac = AccentFor(e.st);
+        hasAccent = (ac != Accent::None);
+        accentColor = hasAccent ? AccentColorRef(ac, osdLight) : 0;
+    }
+    PlayBatteryAlertSound(alerts::AlertKind::BatteryLow, true);
+    osd_overlay::Show(g_inst, glyph, name, 15, osd_policy::OsdMode::Always, g_osdCorner,
+                      QueryNotificationState(), g_lightTaskbar, accentColor, hasAccent,
+                      static_cast<int>(g_uiTheme));
 }
 
 void UpdatePlaceholder() {
@@ -301,6 +340,7 @@ void CheckEveningReminder(bool force) {
         T(L"{name} {percent}% (about {hours} h left)"),
         T(L"Charge tonight: {items}."));
     if (decision.notify) {
+        if (IsQuietActive()) return;
         g_eveningReminderLastCycle = decision.cycleDate;
         SaveEveningReminderLastCycle(decision.cycleDate);
         ShowTextNotification(T(L"Evening charge reminder"), decision.message);

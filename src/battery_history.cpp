@@ -182,15 +182,15 @@ void LoadHealth() {
     if (readOk && data != g_health.Serialize()) RewriteHealth();
 }
 
-HealthStore DemoHealth(int64_t now) {
+HealthStore DemoHealth(int64_t now, const std::wstring& key) {
     HealthStore hs;
     hs.cycles = {
-        {g_key, now - 122 * kSecondsPerDay, 38.2},
-        {g_key, now - 117 * kSecondsPerDay, 37.9},
-        {g_key, now - 112 * kSecondsPerDay, 38.0},
-        {g_key, now - 16 * kSecondsPerDay, 29.1},
-        {g_key, now - 10 * kSecondsPerDay, 28.9},
-        {g_key, now - 4 * kSecondsPerDay, 29.0},
+        {key, now - 122 * kSecondsPerDay, 38.2},
+        {key, now - 117 * kSecondsPerDay, 37.9},
+        {key, now - 112 * kSecondsPerDay, 38.0},
+        {key, now - 16 * kSecondsPerDay, 29.1},
+        {key, now - 10 * kSecondsPerDay, 28.9},
+        {key, now - 4 * kSecondsPerDay, 29.0},
     };
     return hs;
 }
@@ -281,24 +281,7 @@ std::wstring DefaultCsvFilename(const std::wstring& deviceName) {
 }
 
 void ExportHistoryCsv(HWND w) {
-    if (g_exporting) return;
-    g_exporting = true;
-    const std::wstring key = g_key;
-    const std::wstring name = g_name;
-    const int64_t now = UtcNow();
-    const auto samples = g_demo ? DemoSamples(key, now) : g_store.For(key, 0, now);
-    std::wstring path;
-    const std::wstring filter = file_dialog::BuildFilter(T(L"CSV files (*.csv)"), L"*.csv", T(L"All files (*.*)"));
-    if (file_dialog::PickFile(w, file_dialog::Mode::Save, T(L"Export battery history"), filter, L"csv",
-                              DefaultCsvFilename(name), path)) {
-        const std::string csv = settings_port::HistoryToCsv(key, name, samples);
-        if (file_dialog::WriteUtf8File(path, csv)) {
-            MessageBoxW(w, T(L"Battery history exported."), T(L"Battery history"), MB_OK | MB_ICONINFORMATION);
-        } else {
-            MessageBoxW(w, T(L"Could not export battery history."), T(L"Battery history"), MB_OK | MB_ICONWARNING);
-        }
-    }
-    g_exporting = false;
+    ExportCsvFor(w, g_key, g_name);
 }
 
 void Layout(HWND w) {
@@ -488,7 +471,7 @@ void Paint(HWND w) {
     Label(dc, etaDetails, RECT{eta.left + (eta.right - eta.left) / 2, eta.top + Ui(w, 43),
                                eta.right - Ui(w, 16), eta.bottom - Ui(w, 5)}, P().muted);
 
-    const WearSummary wear = g_demo ? EvaluateWear(DemoHealth(now), g_key) : EvaluateWear(g_health, g_key);
+    const WearSummary wear = g_demo ? EvaluateWear(DemoHealth(now, g_key), g_key) : EvaluateWear(g_health, g_key);
     RECT health{margin, Ui(w, 330), width - margin, Ui(w, 404)};
     RoundedPanel(dc, health, P().panel, P().border, Ui(w, 12));
     Label(dc, T(L"Battery health"),
@@ -799,6 +782,71 @@ RuntimeEstimate EstimateFor(const std::wstring& key) {
     const auto points = g_demo ? DemoSamples(key, now) : g_store.For(key, now - kRetentionSeconds, now);
     return EstimateRuntime(points, now);
 }
+
+std::vector<Sample> SamplesForDays(const std::wstring& key, int days) {
+    if (key.empty() || days <= 0) return {};
+    const int64_t now = UtcNow();
+    const int64_t since = now - static_cast<int64_t>(days) * kSecondsPerDay;
+    if (!g_demo) return g_store.For(key, since, now);
+    auto points = DemoSamples(key, now);
+    points.erase(std::remove_if(points.begin(), points.end(), [since](const Sample& s) {
+        return s.timestamp < since;
+    }), points.end());
+    return points;
+}
+
+WearSummary WearFor(const std::wstring& key) {
+    if (key.empty()) return {};
+    const int64_t now = UtcNow();
+    return g_demo ? EvaluateWear(DemoHealth(now, key), key) : EvaluateWear(g_health, key);
+}
+
+bool ExportCsvFor(HWND owner, const std::wstring& key, const std::wstring& displayName) {
+    if (key.empty() || g_exporting) return false;
+    g_exporting = true;
+    const int64_t now = UtcNow();
+    const auto samples = g_demo ? DemoSamples(key, now) : g_store.For(key, 0, now);
+    std::wstring path;
+    bool exported = false;
+    const std::wstring filter = file_dialog::BuildFilter(T(L"CSV files (*.csv)"), L"*.csv", T(L"All files (*.*)"));
+    if (file_dialog::PickFile(owner, file_dialog::Mode::Save, T(L"Export battery history"), filter, L"csv",
+                              DefaultCsvFilename(displayName.empty() ? key : displayName), path)) {
+        const std::string csv = settings_port::HistoryToCsv(key, displayName, samples);
+        if (file_dialog::WriteUtf8File(path, csv)) {
+            MessageBoxW(owner, T(L"Battery history exported."), T(L"Battery history"), MB_OK | MB_ICONINFORMATION);
+            exported = true;
+        } else {
+            MessageBoxW(owner, T(L"Could not export battery history."), T(L"Battery history"), MB_OK | MB_ICONWARNING);
+        }
+    }
+    g_exporting = false;
+    return exported;
+}
+
+bool ClearDeviceHistory(HWND owner, const std::wstring& key) {
+    if (g_demo || key.empty()) return false;
+    if (MessageBoxW(owner, T(L"Clear battery history for this device?"),
+                    T(L"Battery history"), MB_YESNO | MB_ICONQUESTION) != IDYES) {
+        return false;
+    }
+    Store before = g_store;
+    HealthStore healthBefore = g_health;
+    g_store.Clear(key);
+    g_health.Clear(key);
+    const bool ok = Rewrite() && (g_healthFile.empty() || RewriteHealth());
+    if (!ok) {
+        g_store = std::move(before);
+        g_health = std::move(healthBefore);
+        Rewrite();
+        MessageBoxW(owner, T(L"Could not save history changes."),
+                    T(L"Battery history"), MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (g_view && key == g_key) InvalidateRect(g_view, nullptr, TRUE);
+    return true;
+}
+
+bool IsDemoMode() { return g_demo; }
 
 void Show(HWND owner, const std::wstring& key, const std::wstring& displayName) {
     if (key.empty()) return;

@@ -16,7 +16,7 @@ bool IsForegroundFullscreen(HMONITOR* outGameMon = nullptr);
 void Show(HINSTANCE inst, wchar_t glyph, const std::wstring& deviceName, int percent,
           osd_policy::OsdMode mode, osd_policy::OsdCorner corner,
           refresh_policy::UserNotificationState qunsState, bool light,
-          COLORREF accentColor, bool hasAccent);
+          COLORREF accentColor, bool hasAccent, int uiThemePreset = 0);
 
 // Destroys any active overlay window on application shutdown.
 void Shutdown();

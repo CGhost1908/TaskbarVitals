@@ -20,6 +20,7 @@ void ShowBatteryAlert(TrayEntry& e, alerts::LowAlert level);
 void ShowChargedAlert(TrayEntry& e);
 void ShowChargeLimitAlert(TrayEntry& e);
 void ShowShortRuntimeAlert(TrayEntry& e, const std::wstring& left);
+void TestAlertAndSound();
 void UpdatePlaceholder();
 void CheckEveningReminder(bool force = false);
 

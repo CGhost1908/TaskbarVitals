@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <set>
 #include <string>
+#include "battery_health.h"
 #include "history_model.h"
 #include "runtime_estimate.h"
 #include <vector>
@@ -37,4 +38,10 @@ const Store& GetStore();
 std::wstring TimeToEmpty(const std::wstring& key);
 // Conservative discharge-time estimate from locally recorded history for `key`.
 RuntimeEstimate EstimateFor(const std::wstring& key);
+// Embedded Control Center Hub helpers: samples over the last `days`, wear summary, CSV export, and clear.
+std::vector<Sample> SamplesForDays(const std::wstring& key, int days);
+WearSummary WearFor(const std::wstring& key);
+bool ExportCsvFor(HWND owner, const std::wstring& key, const std::wstring& displayName);
+bool ClearDeviceHistory(HWND owner, const std::wstring& key);
+bool IsDemoMode();
 } // namespace battery_history

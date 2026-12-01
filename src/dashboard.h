@@ -1,17 +1,28 @@
 #pragma once
-// Optional Native Win32 Device Dashboard for BatteryHub.
-// Provides device cards, detailed analytics, battery intelligence,
-// charging history, and device battery consumption comparisons.
+// Unified Windows 11 Native Fluent Control Center Hub for Taskbar Vitals.
+// Merges Overview, Devices & History, System Vitals, Live Appearance Preview, and Settings
+// into a single Direct2D / Mica Alt left-rail application window.
 #include <windows.h>
+
+#include <cstdint>
 #include <string>
 #include <vector>
 
 #include "devices.h"
+#include "fluent_ui.h"
 #include "history_model.h"
+#include "panel.h"
+#include "widget.h"
 
 namespace dashboard {
 
-// Live hardware snapshot displayed in the dashboard's System Vitals tab.
+constexpr int kTabOverview = 0;
+constexpr int kTabDevices = 1;
+constexpr int kTabVitals = 2;
+constexpr int kTabAppearance = 3;
+constexpr int kTabSettings = 4;
+
+// Live hardware snapshot displayed in the dashboard's System Vitals tab and Overview quick strip.
 struct VitalsSnapshot {
     int cpuPct = -1;
     int cpuTempC = -1;
@@ -63,25 +74,42 @@ struct VitalsSnapshot {
     std::vector<int> cpuHist, ramHist, gpuHist, vramHist, diskHist, netHist, batHist;
 };
 
-// Shows or restores the dashboard window (`initialTab`: 0 Overview .. 4 System Vitals).
-void Show(HWND owner = nullptr, int initialTab = 0);
+struct PreviewState {
+    std::vector<WidgetItem> items;
+    bool light = false;
+    bool customIcons = true;
+    bool ringStyle = false;
+    bool twoRows = false;
+    bool stacked = false;
+    bool showPercentSign = true;
+    bool brandColors = false;
+    bool systemColors = false;
+};
 
-// Closes the dashboard window if open.
+struct HubHost {
+    void (*buildSettings)(panel::Model& out) = nullptr;
+    bool (*buildSubpage)(UINT popupId, panel::SubpageModel& out) = nullptr;
+    void (*runCommand)(UINT cmd) = nullptr;
+    bool (*submitInput)(UINT popupId, UINT submitTag, const std::wstring& value, std::wstring& errorOut) = nullptr;
+    void (*buildPreview)(PreviewState& out) = nullptr;
+    void (*speedTest)() = nullptr;
+    void (*refreshNow)() = nullptr;
+    bool (*light)() = nullptr;
+    fluent::ThemePreset (*uiTheme)() = nullptr;
+};
+
+void SetHost(const HubHost& host);
+void RefreshSettings();
+void RefreshTheme();
+
+// Shows or restores the Control Center Hub (`initialTab`: kTabOverview .. kTabSettings).
+void Show(HWND owner = nullptr, int initialTab = kTabOverview);
 void Close();
-
-// Returns true if the dashboard window is currently open.
 bool IsOpen();
 
-// Updates live device data when new poll results arrive.
 void UpdateDevices(const std::vector<DeviceStatus>& devices, const battery_history::Store& store);
-
-// Updates live hardware telemetry shown on the System Vitals tab.
 void UpdateVitals(const VitalsSnapshot& vitals);
-
-// Registers the callback triggered when "Run speed test" is clicked inside the dashboard.
 void SetSpeedTestHandler(void (*fn)());
-
-// Selects a specific device by key and switches to the Details tab.
 void SelectDevice(const std::wstring& key);
 
-} // namespace dashboard
+}  // namespace dashboard

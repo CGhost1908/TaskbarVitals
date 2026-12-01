@@ -8,6 +8,7 @@ bool Alive();
 void SetItems(const std::vector<WidgetItem>& items, const std::wstring& tooltip);
 void SetCardOptions(bool card, bool chart);
 void SetLightTheme(bool light);
+void SetCardTheme(int preset);
 void SetBackground(bool on);
 void SetStacked(bool on);
 void SetTwoRows(bool on);

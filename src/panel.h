@@ -1,7 +1,6 @@
 #pragma once
-// Settings panel: modern Fluent card-based window opened when clicking the taskbar strip or tray icon.
-// Organised into four tabs (Batteries, System, Appearance, General) with grouped cards, inline
-// reorder buttons, live system badges, and drop-down choices backed by main.cpp's commands.
+// Shared Fluent settings data model types for the Unified Control Center Hub
+// (tabs, settings rows, drill-down subpages, and inline text inputs).
 #include <windows.h>
 
 #include <string>
@@ -15,10 +14,10 @@ enum class Tab { Batteries = 0, System = 1, Appearance = 2, General = 3, Count =
 
 enum class RowKind {
     SectionHeader,  // Category heading above a card
-    DeviceCard,     // Battery device row: icon, name, status/via, [↑] [↓] [⋯] [Switch]
-    SystemHeader,   // Header of a system card (CPU, RAM, GPU, VRAM): icon, title, subtitle, value badge, [↑] [↓], optional [Switch]
-    Toggle,         // Label + on/off switch (optionally indented inside a system card)
-    Choice,         // Label + rounded pill with current choice + chevron down (opens popup)
+    DeviceCard,     // Battery device row: icon, name, status/via, battery bar, [↑] [↓] [⋯] [Switch]
+    SystemHeader,   // Header of a system card (CPU, RAM, GPU, ...): icon, title, subtitle, value badge, [↑] [↓], optional [Switch]
+    Toggle,         // Label + on/off switch
+    Choice,         // Label + rounded pill with current choice + chevron (pushes drill-down subpage)
     Action,         // Label + chevron right (runs command)
     Segmented,      // 2-segment toggle bar ([ left | right ])
 };
@@ -35,15 +34,19 @@ struct Row {
     COLORREF accentColor = 0;  // icon accent colour when hasAccent is true
     bool hasAccent = false;
     bool on = false;           // switch state (or true = left segment active for Segmented)
-    bool hasSwitch = true;     // for SystemHeader: RAM and GPU memory have a direct switch
+    bool hasSwitch = true;     // for SystemHeader: RAM, GPU memory and Network have a direct switch
     bool grayed = false;
     bool dim = false;
     bool canUp = false;
     bool canDown = false;
-    UINT id = 0;               // primary command id (toggle/action/choice/left segment)
-    UINT id2 = 0;              // right segment command id (Segmented) or "More (⋯)" popup id (DeviceCard)
+    UINT id = 0;               // primary command / popup id
+    UINT id2 = 0;              // right segment command id (Segmented) or "More (⋯)" subpage id (DeviceCard)
     UINT upId = 0;             // command id for [↑] Move earlier
     UINT downId = 0;           // command id for [↓] Move later
+    int batteryPct = -1;       // 0..100 for inline DeviceCard battery bar (-1 = hidden)
+    bool charging = false;
+    bool low = false;
+    int group = 0;  // semantic bucket used by Control Center Hub to place rows cleanly across sub-tabs
 };
 
 struct FooterButton {
@@ -57,18 +60,38 @@ struct Model {
     std::vector<FooterButton> footer;
 };
 
-struct Host {
-    void (*build)(Model& out) = nullptr;
-    void (*run)(UINT command) = nullptr;
-    UINT (*popup)(UINT id, HWND owner, POINT screenPt) = nullptr;
-    bool (*light)() = nullptr;
+enum class OptionKind { Header, Radio, Toggle, Action, Info, Separator };
+
+struct OptionItem {
+    OptionKind kind = OptionKind::Action;
+    std::wstring label;
+    std::wstring sublabel;
+    wchar_t glyph = 0;
+    bool checked = false;
+    bool grayed = false;
+    bool destructive = false;
+    UINT cmd = 0;
+    UINT subPopupId = 0;
 };
 
-// Opens the panel near the taskbar of the monitor under the cursor, or brings it to the front.
-void Show(HINSTANCE inst, const Host& host);
-// Reloads the model (new poll results, system samples, theme or language change). Does nothing while closed.
-void Refresh();
-// Closes the panel (the app is exiting).
-void Close();
+struct InlineInputSpec {
+    bool present = false;
+    std::wstring label;
+    std::wstring initial;
+    std::wstring placeholder;
+    std::wstring submitLabel;
+    std::wstring resetLabel;
+    UINT resetCmd = 0;
+    bool resetEnabled = false;
+    int maxChars = 64;
+    UINT submitTag = 0;
+};
+
+struct SubpageModel {
+    std::wstring title;
+    std::wstring subtitle;
+    InlineInputSpec input;
+    std::vector<OptionItem> items;
+};
 
 }  // namespace panel

@@ -7,7 +7,7 @@ CHANNEL  ?= dev
 CXXFLAGS ?= -std=c++17 -Os -Wall -Wno-missing-field-initializers -ffunction-sections -fdata-sections \
             -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00
 LDFLAGS  ?= -municode -mwindows -static -s -Wl,--gc-sections,--nxcompat,--dynamicbase,--high-entropy-va
-LIBS     := -lhid -lsetupapi -lcfgmgr32 -lole32 -loleaut32 -lcomctl32 -lgdi32 -lruntimeobject -lws2_32 -lwinhttp -lbcrypt -lversion -lbluetoothapis -ld3d11 -ldxgi -ld2d1 -ldcomp -ldwmapi -liphlpapi -ladvapi32
+LIBS     := -lhid -lsetupapi -lcfgmgr32 -lole32 -loleaut32 -lcomctl32 -lgdi32 -lruntimeobject -lws2_32 -lwinhttp -lbcrypt -lversion -lbluetoothapis -ld3d11 -ldxgi -ld2d1 -ldwrite -ldcomp -ldwmapi -liphlpapi -ladvapi32
 
 SRC := $(wildcard src/*.cpp) $(wildcard src/drivers/*.cpp)
 OBJ := $(patsubst src/%.cpp,build/%.o,$(SRC)) build/app_res.o
@@ -65,12 +65,16 @@ test: test-update-core test-update-win test-update-signature
 	./build/laptopbat_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/vector_icons_test.cpp -o build/vector_icons_test.exe
 	./build/vector_icons_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/fluent_ui_test.cpp -o build/fluent_ui_test.exe
+	./build/fluent_ui_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/alert_rules_test.cpp -o build/alert_rules_test.exe
 	./build/alert_rules_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/refresh_policy_test.cpp -o build/refresh_policy_test.exe
 	./build/refresh_policy_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/osd_policy_test.cpp -o build/osd_policy_test.exe
 	./build/osd_policy_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/quiet_hours_test.cpp -o build/quiet_hours_test.exe
+	./build/quiet_hours_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/history_model_test.cpp -o build/history_model_test.exe
 	./build/history_model_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/runtime_estimate_test.cpp -o build/runtime_estimate_test.exe

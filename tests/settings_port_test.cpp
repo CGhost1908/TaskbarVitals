@@ -71,7 +71,9 @@ void TestSettingsRoundTrip() {
     s.inGameAlerts = 2;
     s.inGameAlertCorner = 3;
     s.alertSound = 1;
+    s.quietHours = 2;
     s.eveningReminderHour = 22;
+    s.uiTheme = 1;
     s.systemOrder = { 6, 5, 4, 3, 2, 1, 0 };
 
     s.widgetMonitor = L"\\\\.\\DISPLAY2";
@@ -89,7 +91,7 @@ void TestSettingsRoundTrip() {
     assert(ParseSettingsJson(json, parsed));
     assert(parsed.ignoredUnknown == 0);
     assert(parsed.rejectedFields == 0);
-    assert(parsed.acceptedCount == 67);
+    assert(parsed.acceptedCount == 69);
 
     const auto& v = parsed.values;
     assert(v.taskbarWidget == s.taskbarWidget);
@@ -150,7 +152,9 @@ void TestSettingsRoundTrip() {
     assert(v.inGameAlerts == s.inGameAlerts);
     assert(v.inGameAlertCorner == s.inGameAlertCorner);
     assert(v.alertSound == s.alertSound);
+    assert(v.quietHours == s.quietHours);
     assert(v.eveningReminderHour == s.eveningReminderHour);
+    assert(v.uiTheme == s.uiTheme);
     assert(v.systemOrder == s.systemOrder);
     assert(v.widgetMonitor == s.widgetMonitor);
     assert(v.language == s.language);
@@ -191,7 +195,9 @@ void TestFilteringAndValidation() {
         "InGameAlerts": 4,
         "InGameAlertCorner": -1,
         "AlertSound": 2,
+        "QuietHours": 5,
         "EveningReminderHour": 19,
+        "UiTheme": 4,
         "SystemOrder": [2, 0, 99],
         "WidgetMonitor": "",
         "Language": "../evil",
@@ -233,7 +239,9 @@ void TestFilteringAndValidation() {
     assert(!parsed.has.inGameAlerts);
     assert(!parsed.has.inGameAlertCorner);
     assert(!parsed.has.alertSound);
+    assert(!parsed.has.quietHours);
     assert(!parsed.has.eveningReminderHour);
+    assert(!parsed.has.uiTheme);
     assert(!parsed.has.systemOrder);
     assert(!parsed.has.widgetMonitor);
     assert(!parsed.has.language);

@@ -26,6 +26,7 @@ HWND g_wnd, g_taskbar, g_tip, g_notify, g_rebar;
 bool g_cardOn = true, g_chartOn = true;  // hover card and its live/24-hour chart; card off = plain tooltip
 UINT g_clickMsg;
 bool g_light, g_hover;
+int g_cardThemePreset = 0;
 bool g_background;  // opaque rounded plate behind the text, for transparent / restyled taskbars
 bool g_stacked;     // icon above the percentage
 bool g_twoRows;     // compact 2-row grid layout when space is tight
@@ -1536,15 +1537,17 @@ void ShowCard(HWND strip, int item) {
     HWND bar = GetParent(strip);
     g_dpiBar = bar;
 
-    Rgb bg = g_light ? Rgb{ 249, 249, 249 } : Rgb{ 44, 44, 44 };
-    Rgb border = g_light ? Rgb{ 222, 222, 222 } : Rgb{ 66, 66, 66 };
-    Rgb fg = g_light ? Rgb{ 27, 27, 27 } : Rgb{ 242, 242, 242 };
-    Rgb sub = g_light ? Rgb{ 96, 96, 96 } : Rgb{ 170, 170, 170 };
-    Rgb track = g_light ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
-    Rgb red = g_light ? Rgb{ 196, 30, 40 } : Rgb{ 255, 90, 90 };
-    Rgb warm = g_light ? Rgb{ 205, 110, 0 } : Rgb{ 255, 170, 50 };
-    Rgb charge = g_light ? Rgb{ 0, 120, 212 } : Rgb{ 96, 205, 255 };
-    Rgb green = g_light ? Rgb{ 16, 124, 16 } : Rgb{ 108, 203, 95 };
+    const bool cardLight = (g_cardThemePreset == 2) || (g_cardThemePreset == 3 && g_light);
+    const bool glassDark = (!cardLight && g_cardThemePreset == 0);
+    Rgb bg = cardLight ? Rgb{ 249, 249, 249 } : glassDark ? Rgb{ 18, 22, 32 } : Rgb{ 36, 36, 36 };
+    Rgb border = cardLight ? Rgb{ 212, 216, 224 } : glassDark ? Rgb{ 68, 76, 96 } : Rgb{ 68, 68, 68 };
+    Rgb fg = cardLight ? Rgb{ 27, 27, 27 } : glassDark ? Rgb{ 245, 247, 252 } : Rgb{ 243, 243, 243 };
+    Rgb sub = cardLight ? Rgb{ 88, 92, 100 } : glassDark ? Rgb{ 168, 178, 198 } : Rgb{ 184, 184, 184 };
+    Rgb track = cardLight ? Rgb{ 0, 0, 0 } : Rgb{ 255, 255, 255 };
+    Rgb red = cardLight ? Rgb{ 196, 43, 28 } : glassDark ? Rgb{ 251, 113, 133 } : Rgb{ 255, 107, 114 };
+    Rgb warm = cardLight ? Rgb{ 184, 107, 0 } : glassDark ? Rgb{ 251, 191, 36 } : Rgb{ 255, 185, 0 };
+    Rgb charge = cardLight ? Rgb{ 0, 103, 192 } : glassDark ? Rgb{ 56, 189, 248 } : Rgb{ 96, 205, 255 };
+    Rgb green = cardLight ? Rgb{ 16, 124, 16 } : glassDark ? Rgb{ 74, 222, 128 } : Rgb{ 108, 203, 95 };
     HFONT icons = MakeFont(Px(18), FW_NORMAL, L"Segoe Fluent Icons", L"Segoe MDL2 Assets");
     HFONT title = MakeFont(Px(14), FW_SEMIBOLD, L"Segoe UI Variable Text", L"Segoe UI");
     HFONT big = MakeFont(Px(28), FW_SEMIBOLD, L"Segoe UI Variable Display", L"Segoe UI");
@@ -1600,7 +1603,7 @@ void ShowCard(HWND strip, int item) {
                  : it.charging              ? charge
                  : it.full                  ? green
                  : it.accent != Accent::None
-                     ? Rgb{ AccentColor(it.accent, g_light).r, AccentColor(it.accent, g_light).g, AccentColor(it.accent, g_light).b }
+                     ? Rgb{ AccentColor(it.accent, cardLight).r, AccentColor(it.accent, cardLight).g, AccentColor(it.accent, cardLight).b }
                      : green;
         if (pct >= 0) {
             barY = y;
@@ -1645,7 +1648,7 @@ void ShowCard(HWND strip, int item) {
         }
         y += pad - Px(2);
         Rgb iconColor = it.accent != Accent::None
-                      ? Rgb{ AccentColor(it.accent, g_light).r, AccentColor(it.accent, g_light).g, AccentColor(it.accent, g_light).b }
+                      ? Rgb{ AccentColor(it.accent, cardLight).r, AccentColor(it.accent, cardLight).g, AccentColor(it.accent, cardLight).b }
                       : fg;
         lines.insert(lines.begin(), Line{ std::move(glyph), iconColor, pad, glyphY });
     }
@@ -1660,9 +1663,12 @@ void ShowCard(HWND strip, int item) {
     int radius = Px(8);
     FillRound(cv, 0, 0, W, H, radius, border, 255);
     FillRound(cv, 1, 1, W - 2, H - 2, std::max(1, radius - 1), bg, 255);
+    if (glassDark && W > radius * 2) {
+        for (int x = radius; x < W - radius; ++x) cv.Blend(x, 1, Rgb{ 255, 255, 255 }, 34);
+    }
     if (barY >= 0) {
         int bw = W - 2 * pad, bh = Px(6);
-        FillRound(cv, pad, barY, bw, bh, bh / 2, track, g_light ? 28 : 40);
+        FillRound(cv, pad, barY, bw, bh, bh / 2, track, cardLight ? 28 : 40);
         if (pct > 0) FillRound(cv, pad, barY, std::max(bh, bw * std::min(pct, 100) / 100), bh, bh / 2, barColor, barAlpha);
     }
     if (chartY >= 0) {
@@ -1675,9 +1681,9 @@ void ShowCard(HWND strip, int item) {
         };
         auto Y = [&](double p) { return chartY + (scaleMax - std::max(0.0, std::min(p, scaleMax))) / scaleMax * (ch - 1); };
         for (int yy : { chartY, chartY + ch / 2, chartY + ch - 1 })
-            for (int xx = cx; xx < cx + cw; xx++) cv.Blend(xx, yy, track, g_light ? 18 : 24);
+            for (int xx = cx; xx < cx + cw; xx++) cv.Blend(xx, yy, track, cardLight ? 18 : 24);
         const int nowX = (int)std::lround(X(0));
-        for (int yy = chartY; yy < chartY + ch; yy += 3) cv.Blend(nowX, yy, track, g_light ? 50 : 70);
+        for (int yy = chartY; yy < chartY + ch; yy += 3) cv.Blend(nowX, yy, track, cardLight ? 50 : 70);
         auto dot = [&](double fx, double fy, int alpha) {
             int x0 = (int)std::floor(fx), y0 = (int)std::floor(fy);
             double ax = fx - x0, ay = fy - y0;
@@ -1691,7 +1697,7 @@ void ShowCard(HWND strip, int item) {
                 for (int xx = (int)std::ceil(x1); xx <= (int)std::floor(x2); xx++) {
                     double k = x2 > x1 ? (xx - x1) / (x2 - x1) : 0;
                     for (int yy = (int)std::ceil(y1 + (y2 - y1) * k); yy < chartY + ch; yy++)
-                        cv.Blend(xx, yy, barColor, g_light ? 26 : 36);
+                        cv.Blend(xx, yy, barColor, cardLight ? 26 : 36);
                 }
             double len = std::max(1.0, std::hypot(x2 - x1, y2 - y1));
             for (double s = 0; s <= len; s += 0.25) {
@@ -1899,7 +1905,7 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g_pressed = false;
             if (dragged) Drop(h);
             if (msg == WM_LBUTTONUP && GetCapture() == h) ReleaseCapture();
-            if (!dragged) PostMessageW(g_notify, g_clickMsg, 0, 0);
+            if (!dragged) PostMessageW(g_notify, g_clickMsg, msg == WM_RBUTTONUP ? 1 : 0, 0);
             return 0;
         }
         case WM_MOUSEACTIVATE:
@@ -2092,6 +2098,11 @@ void SetLightTheme(bool light) {
     g_light = light;
     ApplyTipTheme();
     PaintAll();
+    if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) ShowCard(g_cardStrip, g_cardItem);
+}
+
+void SetCardTheme(int preset) {
+    g_cardThemePreset = (preset >= 0 && preset <= 3) ? preset : 0;
     if (g_cardItem != -1 && g_cardStrip && IsWindow(g_cardStrip)) ShowCard(g_cardStrip, g_cardItem);
 }
 

@@ -8,6 +8,7 @@
 #include "alert_rules.h"
 #include "app_state.h"
 #include "osd_policy.h"
+#include "quiet_hours.h"
 #include "sysmon.h"
 #include "widget.h"
 
@@ -52,6 +53,9 @@ void SetPollLessFullscreen(bool on);
 void SetOsdMode(osd_policy::OsdMode mode);
 void SetOsdCorner(osd_policy::OsdCorner corner);
 void SetAlertSound(alerts::AlertSound mode);
+void SetQuietHours(quiet_hours::Mode mode);
+void ApplyTaskbarPreset(int preset);
+void SetUiTheme(fluent::ThemePreset preset);
 void SetLocalApiPipe(bool on);
 void ToggleHidden(const std::wstring& key);
 void RenameDevice(const std::wstring& key);
@@ -62,6 +66,9 @@ void UnignoreDevice(std::uint16_t vid, std::uint16_t pid);
 void MoveEntry(const std::wstring& key, int dir);
 void MoveSystemItem(int item, int dir);
 void ShowMenu();
+void OpenQuickMenu();
 void OpenSettings();
+void OpenControlCenter(int tab = 0);
+void InitHubHost();
 
 }  // namespace app

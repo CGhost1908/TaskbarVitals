@@ -1,5 +1,6 @@
 // Taskbar Vitals - tray app showing the battery level of wireless mice, headsets and Bluetooth devices.
 #include <windows.h>
+#include <objbase.h>
 #include <shellapi.h>
 #include <dbt.h>
 #include <initguid.h>
@@ -49,7 +50,8 @@
 #include "refresh_policy.h"
 #include "settings_port.h"
 #include "memory_trim.h"
-#include "panel.h"
+#include "fluent_ui.h"
+#include "quick_menu.h"
 #include "report.h"
 #include "rename_dialog.h"
 #include "offset_dialog.h"
@@ -167,6 +169,8 @@ bool g_settingsDialogOpen = false;
 osd_policy::OsdMode g_osdMode = osd_policy::OsdMode::FullscreenOnly;
 osd_policy::OsdCorner g_osdCorner = osd_policy::OsdCorner::TopRight;
 alerts::AlertSound g_alertSound = alerts::AlertSound::Off;
+quiet_hours::Mode g_quietHours = quiet_hours::Mode::Off;
+fluent::ThemePreset g_uiTheme = fluent::ThemePreset::GlassDark;
 
 std::deque<VitalPoint> g_cpuHist, g_ramHist, g_gpuHist, g_vramHist, g_diskHist, g_netHist, g_batHist;
 
@@ -853,6 +857,7 @@ void ApplyStripOptions() {
     widget::SetConnectionIcons(g_connectionIcons);
     widget::SetAnimateCharging(g_animateCharging);
     widget::SetCardOptions(g_hoverCard, g_hoverChart);
+    widget::SetCardTheme(static_cast<int>(g_uiTheme));
     widget::SetMakeRoom(g_makeRoom);
     widget::SetVerticalPlace(g_verticalPlace);
     widget::SetMonitorChoice(g_widgetMonitor);
@@ -871,6 +876,7 @@ void ApplyStripOptions() {
         vitals_strip::SetConnectionIcons(false);
         vitals_strip::SetAnimateCharging(false);
         vitals_strip::SetCardOptions(g_hoverCard, g_hoverChart);
+        vitals_strip::SetCardTheme(static_cast<int>(g_uiTheme));
         vitals_strip::SetMakeRoom(g_makeRoom);
         vitals_strip::SetMonitorChoice(g_widgetMonitor);
         vitals_strip::SetFarLeft(g_vitalsFarLeft);
@@ -879,15 +885,17 @@ void ApplyStripOptions() {
     }
 }
 
-void UpdateWidget() {
-    if (!g_useWidget || !widget::Alive()) return;  // not alive while the strip is swapped for the tray
+void BuildStripItems(bool includeTrends, std::vector<WidgetItem>& items, std::wstring& tip,
+                     std::vector<WidgetItem>& readings, std::wstring& readingsTip) {
+    items.clear();
+    tip.clear();
+    readings.clear();
+    readingsTip.clear();
     std::vector<TrayEntry*> list = OrderedEntries(true);
     // Two devices of one kind share an icon: give each a tiny caption so they can be told apart.
     std::vector<LabelInput> labelIn;
     for (auto* e : list) labelIn.push_back({ e->st.kind, DisplayName(*e) });
     std::vector<std::wstring> labels = ShortLabels(labelIn, 3);
-    std::vector<WidgetItem> items;
-    std::wstring tip;
     for (auto* e : list) {
         WidgetItem it;
         it.kind = e->st.kind;
@@ -932,7 +940,7 @@ void UpdateWidget() {
             if (!it.hoursLeftText.empty()) it.info.push_back(std::wstring(T(L"Estimated time to empty")) + L": " + it.hoursLeftText);
         }
         if (!e->st.via.empty() && e->st.via != L"demo") it.info.push_back(T(e->st.via));
-        if (g_hoverCard && g_hoverChart && g_recordHistory)
+        if (includeTrends && g_hoverCard && g_hoverChart && g_recordHistory)
             for (const auto& pt : battery_history::Recent(e->st.key, 24)) it.trend.push_back({ pt.secondsAgo, pt.percent });
         items.push_back(it);
         if (!tip.empty()) tip += L"\n";
@@ -941,13 +949,12 @@ void UpdateWidget() {
     if (tip.empty()) tip = std::wstring(L"Taskbar Vitals: ") + T(L"No devices with battery info found");
 
     // Hardware Vitals items: CPU, RAM, GPU, VRAM, Storage, Network.
-    std::vector<WidgetItem> readings;
     std::vector<int> readingKeys;
     std::vector<std::wstring> readingTips;
     const ULONGLONG nowTick = GetTickCount64();
 
     auto attachVitalChart = [&](WidgetItem& it, const std::deque<VitalPoint>& hist, int maxVal = 100) {
-        if (!g_hoverCard || !g_hoverChart) return;
+        if (!includeTrends || !g_hoverCard || !g_hoverChart) return;
         it.trend = BuildVitalTrend(hist, nowTick);
         if (it.trend.empty()) return;
         it.trendSpanSec = 180;
@@ -1166,13 +1173,43 @@ void UpdateWidget() {
         return orderRank(readingKeys[a]) < orderRank(readingKeys[b]);
     });
     std::vector<WidgetItem> sortedReadings;
-    std::wstring readingsTip;
+    readingsTip.clear();
     for (size_t i : readingSort) {
         sortedReadings.push_back(readings[i]);
         if (!readingsTip.empty()) readingsTip += L"\n";
         readingsTip += readingTips[i];
     }
     readings = std::move(sortedReadings);
+}
+
+dashboard::PreviewState BuildPreviewState() {
+    dashboard::PreviewState st;
+    st.light = g_lightTaskbar;
+    st.customIcons = g_customIcons;
+    st.ringStyle = g_ringStyle;
+    st.twoRows = g_twoRows;
+    st.stacked = g_stacked;
+    st.showPercentSign = g_showPercentSign;
+    st.brandColors = g_brandColors;
+    st.systemColors = g_systemColors;
+    std::vector<WidgetItem> bat, vit;
+    std::wstring batTip, vitTip;
+    BuildStripItems(false, bat, batTip, vit, vitTip);
+    if (g_vitalsFirst) {
+        st.items = std::move(vit);
+        st.items.insert(st.items.end(), bat.begin(), bat.end());
+    } else {
+        st.items = std::move(bat);
+        st.items.insert(st.items.end(), vit.begin(), vit.end());
+    }
+    return st;
+}
+
+void UpdateWidget() {
+    if (!g_useWidget || !widget::Alive()) return;  // not alive while the strip is swapped for the tray
+    std::vector<WidgetItem> items, readings;
+    std::wstring tip, readingsTip;
+    BuildStripItems(true, items, tip, readings, readingsTip);
     std::vector<WidgetItem> all;
     std::wstring allTip;
     if (g_vitalsFirst) {
@@ -1247,7 +1284,6 @@ void OnResults(std::vector<DeviceStatus>& results) {
                       }),
                       results.end());
     }
-    if (dashboard::IsOpen()) dashboard::UpdateDevices(results, battery_history::GetStore());
     g_unsupported.clear();
     results.erase(std::remove_if(results.begin(), results.end(), [](const DeviceStatus& s) {
                       if (s.unsupported) g_unsupported.push_back(s.name);
@@ -1331,7 +1367,16 @@ void OnResults(std::vector<DeviceStatus>& results) {
     if (!g_useWidget) UpdateStatusSnapshot();
     RefreshLiveApiSnapshot();
     CheckEveningReminder(true);
-    panel::Refresh();
+    if (dashboard::IsOpen()) {
+        std::vector<DeviceStatus> live;
+        for (TrayEntry* e : OrderedEntries(false)) {
+            DeviceStatus st = e->st;
+            st.name = DisplayName(*e);
+            live.push_back(std::move(st));
+        }
+        dashboard::UpdateDevices(live, battery_history::GetStore());
+        dashboard::RefreshSettings();
+    }
     memory_trim::Soon();
 }
 
@@ -1484,8 +1529,10 @@ void StartNetSpeedTest() {
     if (netmon::StartSpeedTest()) {
         g_lastSpeedTestState = netmon::TestState::Running;
         UpdateWidget();
-        panel::Refresh();
-        if (dashboard::IsOpen()) dashboard::UpdateVitals(BuildDashboardVitals());
+        if (dashboard::IsOpen()) {
+            dashboard::UpdateVitals(BuildDashboardVitals());
+            dashboard::RefreshSettings();
+        }
     }
 }
 
@@ -1525,9 +1572,6 @@ void TickSystemReadings(bool now) {
     s_wasDash = wantDash;
 
     if (!AnyReading() && !wantDash) {
-        if (speedTestChanged) {
-            panel::Refresh();
-        }
         return;
     }
     // Pause hardware sensor polling while display is turned off (unless forced on wake/command).
@@ -1536,8 +1580,10 @@ void TickSystemReadings(bool now) {
         if (speedTestChanged) {
             UpdateWidget();
             UpdateSystemTrayIcons();
-            panel::Refresh();
-            if (wantDash) dashboard::UpdateVitals(BuildDashboardVitals());
+            if (wantDash) {
+                dashboard::UpdateVitals(BuildDashboardVitals());
+                dashboard::RefreshSettings();
+            }
         }
         return;
     }
@@ -1625,13 +1671,15 @@ void TickSystemReadings(bool now) {
         if (g_showGpuTemp && g_gpu.available) checkTempAlert(g_gpu.tempC, L"GPU", g_gpuTempWarned);
         if (g_showDiskTemp && g_disk.available) checkTempAlert(g_disk.tempC, T(L"Storage"), g_diskTempWarned);
     }
-    if (wantDash) dashboard::UpdateVitals(BuildDashboardVitals());
+    if (wantDash) {
+        dashboard::UpdateVitals(BuildDashboardVitals());
+        dashboard::RefreshSettings();
+    }
     if (changed) {
         UpdateWidget();
         UpdateSystemTrayIcons();
         UpdatePlaceholder();
         RefreshLiveApiSnapshot();
-        panel::Refresh();
     }
 }
 
@@ -1846,13 +1894,14 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_TRAY:
             switch (LOWORD(lp)) {
-                case WM_CONTEXTMENU:
-                case NIN_SELECT: OpenSettings(); break;
-                case NIN_KEYSELECT: ShowMenu(); break;  // keyboard: the menu, which is fully keyboard-usable
+                case WM_CONTEXTMENU: OpenQuickMenu(); break;
+                case NIN_SELECT:
+                case NIN_KEYSELECT: OpenSettings(); break;
             }
             return 0;
         case WM_WIDGET_CLICK:
-            OpenSettings();
+            if (wp == 1) OpenQuickMenu();
+            else OpenSettings();
             return 0;
         case WM_ENDSESSION:  // sign-out / shutdown / installer restart manager
             if (wp) DestroyWindow(h);
@@ -1909,7 +1958,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     if (dashboard::IsOpen()) dashboard::UpdateVitals(BuildDashboardVitals());
                 }
                 RefreshLiveApiSnapshot();
-                panel::Refresh();
+                dashboard::RefreshSettings();
             } else if (wp == PBT_POWERSETTINGCHANGE && lp) {
                 auto* ps = reinterpret_cast<const POWERBROADCAST_SETTING*>(lp);
                 if (ps->PowerSetting == kConsoleDisplayStateGuid && ps->DataLength >= sizeof(DWORD)) {
@@ -1944,7 +1993,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SETTINGCHANGE:
             if (lp && !lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet")) {
                 bool light = ReadLightTaskbar();
-                if (light != g_lightTaskbar) { g_lightTaskbar = light; ApplyMenuTheme(light); RedrawAll(); widget::SetLightTheme(light); vitals_strip::SetLightTheme(light); panel::Refresh(); }
+                if (light != g_lightTaskbar) { g_lightTaskbar = light; ApplyMenuTheme(light); RedrawAll(); widget::SetLightTheme(light); vitals_strip::SetLightTheme(light); dashboard::RefreshSettings(); }
+                dashboard::RefreshTheme();
             }
             return 0;
         case WM_DESTROY:
@@ -1955,12 +2005,13 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(h, TIMER_WIDGET);
             KillTimer(h, TIMER_ALERT_ICON);
             if (g_alertIconAdded) { TrayDelete(ALERT_ICON_ID); g_alertIconAdded = false; }
-            panel::Close();
+            quick_menu::Close();
             FreeAlertSoundLib();
             osd_overlay::Shutdown();
             widget::Destroy();
             vitals_strip::Destroy();
             dashboard::Close();
+            fluent::Shutdown();
             battery_intelligence::Shutdown();
             for (auto& src : g_sources) src->Stop();
             gpumon::Stop();
@@ -2221,6 +2272,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     // A hidden top-level window (not message-only) so it receives the TaskbarCreated broadcast.
     g_hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, kAppName, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
     if (!g_hwnd) return 1;
+    struct ComGuard {
+        HRESULT hr;
+        ComGuard() : hr(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)) {}
+        ~ComGuard() { if (SUCCEEDED(hr)) CoUninitialize(); }
+    } comGuard;
 
     DEV_BROADCAST_DEVICEINTERFACE_W filter{ sizeof(filter) };
     filter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
@@ -2295,9 +2351,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     g_pollIntervalMs = LoadPollSeconds() * 1000;
     g_pollLessFullscreen = LoadBoolSetting(L"PollLessFullscreen", true);
     g_alertSound = LoadAlertSound();
+    g_quietHours = LoadQuietHours();
     g_osdMode = LoadOsdMode();
     g_osdCorner = LoadOsdCorner();
     g_localApiPipe = LoadBoolSetting(L"LocalApiPipe", false);
+    g_uiTheme = LoadUiTheme();
     i18n::Init();
     g_widgetMonitor = LoadWidgetMonitor();
     ApplyStripOptions();
@@ -2309,6 +2367,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     battery_history::Initialize(g_demo);
     battery_intelligence::Initialize(g_demo);
     dashboard::SetSpeedTestHandler(StartNetSpeedTest);
+    InitHubHost();
     Reconcile();
     if (AnyReading()) TickSystemReadings(true);
     if (g_localApiPipe) {

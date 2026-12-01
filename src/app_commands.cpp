@@ -44,12 +44,14 @@
 #include "live_api_pipe.h"
 #include "osd_overlay.h"
 #include "osd_policy.h"
+#include "quiet_hours.h"
 #include "reading_freshness.h"
 #include "status_json.h"
 #include "refresh_policy.h"
 #include "settings_port.h"
 #include "memory_trim.h"
 #include "panel.h"
+#include "quick_menu.h"
 #include "report.h"
 #include "rename_dialog.h"
 #include "offset_dialog.h"
@@ -72,82 +74,29 @@
 
 namespace app {
 
-// Small Windows 11 icons (Segoe Fluent Icons, Segoe MDL2 Assets on Windows 10) in the menu's icon column,
-// drawn in the menu's text colour for the light or dark theme. The menu stays the native Windows menu;
-// check marks and radio marks keep their own column. The bitmaps live until the object goes away.
-class MenuIcons {
-  public:
-    explicit MenuIcons(bool light) : light_(light) {
-        UINT dpi = GetDpiForWindow(g_hwnd);
-        size_ = MulDiv(16, dpi ? (int)dpi : 96, 96);
-        for (const wchar_t* face : { L"Segoe Fluent Icons", L"Segoe MDL2 Assets" }) {
-            HFONT f = CreateFontW(-size_, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
-            HDC dc = CreateCompatibleDC(nullptr);
-            HGDIOBJ old = SelectObject(dc, f);
-            wchar_t got[LF_FACESIZE] = {};
-            GetTextFaceW(dc, LF_FACESIZE, got);
-            SelectObject(dc, old);
-            DeleteDC(dc);
-            if (!_wcsicmp(got, face)) { font_ = f; break; }
-            DeleteObject(f);
-        }
-    }
-    ~MenuIcons() {
-        for (HBITMAP b : bitmaps_) DeleteObject(b);
-        if (font_) DeleteObject(font_);
-    }
-    MenuIcons(const MenuIcons&) = delete;
-    MenuIcons& operator=(const MenuIcons&) = delete;
+namespace {
+bool ParseOffsetText(const std::wstring& value, int& out) {
+    const wchar_t* text = value.c_str();
+    while (*text == L' ') ++text;
+    if (!*text) return false;
+    wchar_t* end = nullptr;
+    const long v = wcstol(text, &end, 10);
+    while (end && *end == L' ') ++end;
+    if (!end || *end || v < kMinTaskbarOffset || v > kMaxTaskbarOffset) return false;
+    out = static_cast<int>(v);
+    return true;
+}
 
-    // `item` is a command id, or a position when `byPosition` (submenus have no command id).
-    void Set(HMENU menu, UINT item, bool byPosition, wchar_t glyph) {
-        HBITMAP b = Make(glyph);
-        if (!b) return;
-        MENUITEMINFOW mii{ sizeof(mii) };
-        mii.fMask = MIIM_BITMAP;
-        mii.hbmpItem = b;
-        SetMenuItemInfoW(menu, item, byPosition ? TRUE : FALSE, &mii);
+void PushDashboardDevices() {
+    std::vector<DeviceStatus> live;
+    for (TrayEntry* e : OrderedEntries(false)) {
+        DeviceStatus st = e->st;
+        st.name = DisplayName(*e);
+        live.push_back(std::move(st));
     }
-    void SetLast(HMENU menu, wchar_t glyph) { Set(menu, (UINT)GetMenuItemCount(menu) - 1, true, glyph); }
-
-  private:
-    HBITMAP Make(wchar_t glyph) {
-        if (!font_) return nullptr;
-        BITMAPINFO bi{};
-        bi.bmiHeader = { sizeof(BITMAPINFOHEADER), size_, -size_, 1, 32, BI_RGB };
-        void* bits = nullptr;
-        HDC dc = CreateCompatibleDC(nullptr);
-        HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!bmp) { DeleteDC(dc); return nullptr; }
-        HGDIOBJ ob = SelectObject(dc, bmp);
-        HGDIOBJ of = SelectObject(dc, font_);
-        memset(bits, 0, (size_t)size_ * size_ * 4);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(255, 255, 255));
-        RECT r{ 0, 0, size_, size_ };
-        wchar_t s[2] = { glyph, 0 };
-        DrawTextW(dc, s, 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        GdiFlush();
-        // white-on-black coverage -> premultiplied alpha in the menu text colour
-        const int c = light_ ? 0x1B : 0xF2;
-        auto* p = static_cast<DWORD*>(bits);
-        for (int i = 0; i < size_ * size_; i++) {
-            int a = ((p[i] & 0xFF) + ((p[i] >> 8) & 0xFF) + ((p[i] >> 16) & 0xFF)) / 3;
-            int v = c * a / 255;
-            p[i] = ((DWORD)a << 24) | ((DWORD)v << 16) | ((DWORD)v << 8) | (DWORD)v;
-        }
-        SelectObject(dc, of);
-        SelectObject(dc, ob);
-        DeleteDC(dc);
-        bitmaps_.push_back(bmp);
-        return bmp;
-    }
-    bool light_;
-    int size_ = 16;
-    HFONT font_ = nullptr;
-    std::vector<HBITMAP> bitmaps_;
-};
+    dashboard::UpdateDevices(live, battery_history::GetStore());
+}
+}  // namespace
 
 void SetWidgetMonitor(const std::wstring& v) {
     g_widgetMonitor = v;
@@ -437,7 +386,6 @@ void SetTempAlert(int celsius) {
     g_cpuTempWarned = false;
     g_gpuTempWarned = false;
     g_diskTempWarned = false;
-    panel::Refresh();
     TickSystemReadings(true);
 }
 
@@ -449,7 +397,6 @@ void SetTempPreset(sysmon::TempPreset preset) {
     g_diskTempWarned = false;
     UpdateWidget();
     UpdateSystemTrayIcons();
-    panel::Refresh();
     TickSystemReadings(true);
 }
 
@@ -495,6 +442,107 @@ void SetAlertSound(alerts::AlertSound mode) {
     if (mode == alerts::AlertSound::Off) FreeAlertSoundLib();
 }
 
+void SetQuietHours(quiet_hours::Mode mode) {
+    g_quietHours = mode;
+    SaveQuietHours(mode);
+}
+
+int ActiveTaskbarPreset() {
+    if (g_wantWidget && !g_twoRows && !g_stacked && !g_ringStyle && !g_showPercentSign &&
+        !g_brandColors && !g_systemColors && !AnyReading()) {
+        return 0;
+    }
+    if (g_wantWidget && g_twoRows && g_showPercentSign && g_brandColors && g_systemColors &&
+        g_showCpu && g_showRam && g_showGpu && g_showGpuTemp && g_showVram &&
+        g_osdMode != osd_policy::OsdMode::Off && g_pollLessFullscreen.load()) {
+        return 2;
+    }
+    if (g_wantWidget && g_twoRows && g_showPercentSign && g_brandColors && g_systemColors &&
+        g_showCpu && g_showRam && !g_showGpu && !g_showGpuTemp && !g_showVram) {
+        return 1;
+    }
+    return -1;
+}
+
+void ApplyTaskbarPreset(int preset) {
+    if (preset < 0 || preset > 2) return;
+    settings_port::ParsedSettings parsed;
+    auto& v = parsed.values;
+    auto& has = parsed.has;
+
+    has.taskbarWidget = true;        v.taskbarWidget = true;
+    has.customVectorIcons = true;    v.customVectorIcons = true;
+    has.stackedLayout = true;        v.stackedLayout = false;
+    has.ringStyle = true;            v.ringStyle = false;
+    has.hoverCard = true;            v.hoverCard = true;
+    has.hoverCardChart = true;       v.hoverCardChart = true;
+    has.widgetBackground = true;     v.widgetBackground = false;
+    has.connectionIcons = true;      v.connectionIcons = false;
+    has.twoRowsLayout = true;
+    has.showPercentSign = true;
+    has.brandColors = true;
+    has.systemColors = true;
+    has.animateCharging = true;
+    has.showCpu = true;
+    has.showRam = true;
+    has.showGpu = true;
+    has.showGpuTemp = true;
+    has.showGpuClocks = true;
+    has.showCpuWatts = true;
+    has.showGpuWatts = true;
+    has.showVram = true;
+    has.showDiskTemp = true;
+    has.showDiskUse = true;
+    has.showNetwork = true;
+    has.showLaptopBattery = true;
+    has.showLaptopBatWatts = true;
+
+    if (preset == 0) {  // Minimal
+        v.twoRowsLayout = false;
+        v.showPercentSign = false;
+        v.brandColors = false;
+        v.systemColors = false;
+        v.animateCharging = false;
+        has.showCpuTemp = true;
+        v.showCpuTemp = false;
+    } else if (preset == 1) {  // Compact
+        v.twoRowsLayout = true;
+        v.showPercentSign = true;
+        v.brandColors = true;
+        v.systemColors = true;
+        v.animateCharging = false;
+        v.showCpu = true;
+        v.showRam = true;
+        has.showCpuTemp = true;
+        v.showCpuTemp = false;
+    } else {  // Gamer (leaves showCpuTemp alone so applying never prompts for elevation)
+        v.twoRowsLayout = true;
+        v.showPercentSign = true;
+        v.brandColors = true;
+        v.systemColors = true;
+        v.animateCharging = true;
+        v.showCpu = true;
+        v.showRam = true;
+        v.showGpu = true;
+        v.showGpuTemp = true;
+        v.showVram = true;
+        has.inGameAlerts = true;
+        v.inGameAlerts = static_cast<int>(osd_policy::OsdMode::FullscreenOnly);
+        has.pollLessFullscreen = true;
+        v.pollLessFullscreen = true;
+    }
+
+    ApplyImportedSettings(parsed);
+}
+
+void SetUiTheme(fluent::ThemePreset preset) {
+    g_uiTheme = preset;
+    SaveUiTheme(preset);
+    widget::SetCardTheme(static_cast<int>(preset));
+    vitals_strip::SetCardTheme(static_cast<int>(preset));
+    dashboard::RefreshTheme();
+}
+
 void SetLocalApiPipe(bool on) {
     g_localApiPipe = on;
     SaveLocalApiPipe(on);
@@ -530,6 +578,7 @@ void RenameDevice(const std::wstring& key) {
     it = g_entries.find(key);
     if (it != g_entries.end()) ApplyEntry(it->second);
     UpdateWidget();
+    if (dashboard::IsOpen()) PushDashboardDevices();
 }
 
 void ResetDeviceName(const std::wstring& key) {
@@ -538,6 +587,7 @@ void ResetDeviceName(const std::wstring& key) {
     auto it = g_entries.find(key);
     if (it != g_entries.end()) ApplyEntry(it->second);
     UpdateWidget();
+    if (dashboard::IsOpen()) PushDashboardDevices();
 }
 
 void SetAlertOverride(const std::wstring& key, int threshold) {
@@ -561,7 +611,7 @@ void IgnoreDevice(const std::wstring& key) {
     const std::wstring vidPid = ignore_devices::FormatPair(vid, pid);
     const std::wstring prompt = TF(
         L"Ignore {name} ({id})?\n\n"
-        L"The device will be hidden from Taskbar Vitals until you unignore it in Settings -> Batteries -> Ignored devices.",
+        L"The device will be hidden from Taskbar Vitals until you unignore it in Devices & History -> Manage & Order -> Ignored devices.",
         { { L"name", name }, { L"id", vidPid } });
     if (MessageBoxW(DialogOwner(), prompt.c_str(), kAppName, MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES)
         return;
@@ -579,13 +629,14 @@ void IgnoreDevice(const std::wstring& key) {
     UpdatePlaceholder();
     UpdateWidget();
     RefreshLiveApiSnapshot();
-    panel::Refresh();
+    if (dashboard::IsOpen()) PushDashboardDevices();
+    dashboard::RefreshSettings();
     SetEvent(g_refreshEvt);
 }
 
 void UnignoreDevice(std::uint16_t vid, std::uint16_t pid) {
     SaveIgnoreDevicesRaw(ignore_devices::Remove(LoadIgnoreDevicesRaw(), vid, pid));
-    panel::Refresh();
+    dashboard::RefreshSettings();
     SetEvent(g_refreshEvt);
 }
 
@@ -619,150 +670,26 @@ void MoveSystemItem(int item, int dir) {
     UpdateWidget();
 }
 
-// The menu and the lists it was built from. Some menu ids are positions in these lists (devices, monitors,
-// languages), so a command must be run against the same model the menu was built with.
+// Shared indexed command lookup lists backing both Quick Flyout and Control Center Settings subpages.
 struct MenuModel {
-    HMENU menu = nullptr;
-    std::vector<std::wstring> keys;  // device index -> device key; menu id ID_DEVICE_FIRST + index * DEV_STRIDE + command
+    std::vector<std::wstring> keys;  // device index -> device key; command id ID_DEVICE_FIRST + index * DEV_STRIDE + command
     std::vector<i18n::Language> languages;
     std::vector<widget::MonitorOption> monitors;
     std::vector<ignore_devices::VidPid> ignored;
 };
-
-HMENU BuildDeviceSubmenu(const TrayEntry& e, UINT base, bool canLeft, bool canRight, MenuIcons* icons,
-                         bool includePlacement) {
-    const std::wstring& k = e.st.key;
-    HMENU sub = CreatePopupMenu();
-    if (!includePlacement && !e.st.via.empty()) {
-        const auto connection = TF(L"Connection: {connection}", { { L"connection", T(e.st.via) } });
-        AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, connection.c_str());
-        AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    }
-    if (includePlacement) {
-        AppendMenuW(sub, MF_STRING | (IsHidden(k) ? 0 : MF_CHECKED), base + DEV_TOGGLE,
-                    g_wantWidget ? T(L"Show on the taskbar") : T(L"Show in the tray"));
-        AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(sub, MF_STRING | (canLeft ? 0 : MF_GRAYED), base + DEV_LEFT,
-                    g_wantWidget ? T(L"Move left") : T(L"Move up"));
-        AppendMenuW(sub, MF_STRING | (canRight ? 0 : MF_GRAYED), base + DEV_RIGHT,
-                    g_wantWidget ? T(L"Move right") : T(L"Move down"));
-        AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    }
-    AppendMenuW(sub, MF_STRING, base + DEV_RENAME, T(L"Rename device..."));
-    if (icons) icons->SetLast(sub, 0xE8AC);  // Rename
-    AppendMenuW(sub, MF_STRING | (g_aliases.count(k) ? 0 : MF_GRAYED),
-                base + DEV_RESET_NAME, T(L"Reset to original name"));
-    HMENU alertMenu = CreatePopupMenu();
-    int selectedThreshold = alerts::OverrideFor(g_alertOverrides, k);
-    AppendMenuW(alertMenu, MF_STRING | (selectedThreshold == alerts::kUseDefault ? MF_CHECKED : 0),
-                base + DEV_ALERT_DEFAULT, T(L"Use default (15%)"));
-    AppendMenuW(alertMenu, MF_STRING | (selectedThreshold == alerts::kDisabled ? MF_CHECKED : 0),
-                base + DEV_ALERT_OFF, T(L"Disable notifications"));
-    AppendMenuW(alertMenu, MF_SEPARATOR, 0, nullptr);
-    for (int i = 0; i < alerts::kThresholdCount; ++i) {
-        int level = alerts::kThresholds[i];
-        std::wstring label = std::to_wstring(level) + L"%";
-        AppendMenuW(alertMenu, MF_STRING | (selectedThreshold == level ? MF_CHECKED : 0),
-                    base + DEV_ALERT_FIRST + i, label.c_str());
-    }
-    AppendMenuW(sub, MF_POPUP, (UINT_PTR)alertMenu, T(L"Battery alerts"));
-    if (icons) icons->SetLast(sub, 0xEA8F);  // Ringer
-    AppendMenuW(sub, MF_STRING, base + DEV_HISTORY, T(L"Battery history..."));
-    if (icons) icons->SetLast(sub, 0xE81C);  // History
-    AppendMenuW(sub, MF_STRING, base + DEV_DASHBOARD, T(L"View in dashboard..."));
-    AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(sub, MF_STRING | ((e.st.vid && e.st.pid) ? 0 : MF_GRAYED), base + DEV_IGNORE,
-                T(L"Ignore this device..."));
-    return sub;
-}
-
-HMENU BuildChargeLimitMenu() {
-    HMENU sub = CreatePopupMenu();
-    AppendMenuW(sub, MF_STRING, ID_LIMIT_OFF, T(L"Off"));
-    AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    UINT checked = ID_LIMIT_OFF;
-    for (UINT i = 0; i < (UINT)alerts::kChargeLimitCount; i++) {
-        AppendMenuW(sub, MF_STRING, ID_LIMIT_FIRST + i, (std::to_wstring(alerts::kChargeLimits[i]) + L"%").c_str());
-        if (g_chargeLimit == alerts::kChargeLimits[i]) checked = ID_LIMIT_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_LIMIT_OFF, ID_LIMIT_FIRST + alerts::kChargeLimitCount - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildTrackingMenu() {
-    HMENU sub = CreatePopupMenu();
-    AppendMenuW(sub, MF_STRING | (g_trackSince ? MF_CHECKED : 0), ID_TRACK_SINCE, T(L"Time since charge"));
-    AppendMenuW(sub, MF_STRING | (g_trackAwake ? MF_CHECKED : 0), ID_TRACK_AWAKE, T(L"Awake time (rough)"));
-    UINT emptyFlags = MF_STRING | (g_trackEmpty ? MF_CHECKED : 0) | (g_recordHistory ? 0 : MF_GRAYED);
-    AppendMenuW(sub, emptyFlags, ID_TRACK_EMPTY, T(L"Estimated time to empty"));
-    return sub;
-}
-
-HMENU BuildUnsupportedMenu() {
-    HMENU un = CreatePopupMenu();
-    for (const auto& n : g_unsupported) AppendMenuW(un, MF_STRING | MF_GRAYED, 0, n.c_str());
-    AppendMenuW(un, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(un, MF_STRING, ID_REPORT, T(L"Request support for a device..."));
-    return un;
-}
 
 std::wstring FormatDurationLabel(DWORD seconds) {
     return seconds < 60 ? TF(L"{seconds} s", { { L"seconds", std::to_wstring(seconds) } })
                         : TF(L"{minutes} min", { { L"minutes", std::to_wstring(seconds / 60) } });
 }
 
-HMENU BuildPollBatteryMenu() {
-    HMENU sub = CreatePopupMenu();
-    const UINT count = ARRAYSIZE(POLL_SECONDS);
-    UINT checked = 0;
-    for (UINT i = 0; i < count; i++) {
-        DWORD s = POLL_SECONDS[i];
-        AppendMenuW(sub, MF_STRING, ID_POLL_FIRST + i, FormatDurationLabel(s).c_str());
-        if (s * 1000 == g_pollIntervalMs) checked = ID_POLL_FIRST + i;
-    }
-    if (checked) CheckMenuRadioItem(sub, ID_POLL_FIRST, ID_POLL_FIRST + count - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildTempAlertMenu();
-
 std::wstring EveningReminderLabel(int hour) {
     const int clamped = evening_reminder::ClampReminderHour(hour);
     return clamped == 0 ? std::wstring(T(L"Off")) : (std::to_wstring(clamped) + L":00");
 }
 
-HMENU BuildEveningReminderMenu() {
-    HMENU sub = CreatePopupMenu();
-    AppendMenuW(sub, MF_STRING, ID_EVENING_REMINDER_OFF, T(L"Off"));
-    AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    UINT checked = ID_EVENING_REMINDER_OFF;
-    for (UINT i = 0; i < static_cast<UINT>(evening_reminder::kHourCount); ++i) {
-        const int h = evening_reminder::kHours[i];
-        AppendMenuW(sub, MF_STRING, ID_EVENING_REMINDER_FIRST + i, EveningReminderLabel(h).c_str());
-        if (g_eveningReminderHour == h) checked = ID_EVENING_REMINDER_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_EVENING_REMINDER_OFF,
-                       ID_EVENING_REMINDER_FIRST + evening_reminder::kHourCount - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
 const wchar_t* AlertSoundLabelKey(alerts::AlertSound mode) {
     return mode == alerts::AlertSound::SystemDefault ? L"Windows default" : L"Off";
-}
-
-HMENU BuildAlertSoundMenu() {
-    HMENU sub = CreatePopupMenu();
-    const alerts::AlertSound modes[] = {
-        alerts::AlertSound::Off,
-        alerts::AlertSound::SystemDefault,
-    };
-    UINT checked = ID_ALERT_SOUND_FIRST;
-    for (UINT i = 0; i < ARRAYSIZE(modes); ++i) {
-        AppendMenuW(sub, MF_STRING, ID_ALERT_SOUND_FIRST + i, T(AlertSoundLabelKey(modes[i])));
-        if (g_alertSound == modes[i]) checked = ID_ALERT_SOUND_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_ALERT_SOUND_FIRST, ID_ALERT_SOUND_FIRST + ARRAYSIZE(modes) - 1, checked, MF_BYCOMMAND);
-    return sub;
 }
 
 const osd_policy::OsdMode kOsdMenuModes[] = {
@@ -792,34 +719,6 @@ const wchar_t* OsdCornerLabelKey(osd_policy::OsdCorner corner) {
     }
 }
 
-HMENU BuildOsdModeMenu() {
-    HMENU sub = CreatePopupMenu();
-    UINT checked = ID_OSD_MODE_FIRST;
-    for (UINT i = 0; i < ARRAYSIZE(kOsdMenuModes); ++i) {
-        AppendMenuW(sub, MF_STRING, ID_OSD_MODE_FIRST + i, T(OsdModeLabelKey(kOsdMenuModes[i])));
-        if (g_osdMode == kOsdMenuModes[i]) checked = ID_OSD_MODE_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_OSD_MODE_FIRST, ID_OSD_MODE_FIRST + ARRAYSIZE(kOsdMenuModes) - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildOsdCornerMenu() {
-    HMENU sub = CreatePopupMenu();
-    const osd_policy::OsdCorner corners[] = {
-        osd_policy::OsdCorner::TopRight,
-        osd_policy::OsdCorner::TopLeft,
-        osd_policy::OsdCorner::BottomRight,
-        osd_policy::OsdCorner::BottomLeft,
-    };
-    UINT checked = ID_OSD_CORNER_FIRST;
-    for (UINT i = 0; i < ARRAYSIZE(corners); ++i) {
-        AppendMenuW(sub, MF_STRING, ID_OSD_CORNER_FIRST + i, T(OsdCornerLabelKey(corners[i])));
-        if (g_osdCorner == corners[i]) checked = ID_OSD_CORNER_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_OSD_CORNER_FIRST, ID_OSD_CORNER_FIRST + ARRAYSIZE(corners) - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
 std::wstring TempPresetLabel(sysmon::TempPreset preset) {
     const sysmon::TempThresholds t = sysmon::ThresholdsFor(preset);
     const wchar_t* key = L"Standard ({elevated} / {high} °C)";
@@ -843,403 +742,10 @@ std::wstring TempAlertLabel() {
     return T(L"Off");
 }
 
-HMENU BuildTempPresetMenu() {
-    HMENU sub = CreatePopupMenu();
-    const UINT count = ARRAYSIZE(TEMP_PRESETS);
-    UINT checked = ID_TEMP_PRESET_FIRST;
-    for (UINT i = 0; i < count; i++) {
-        AppendMenuW(sub, MF_STRING, ID_TEMP_PRESET_FIRST + i, TempPresetLabel(TEMP_PRESETS[i]).c_str());
-        if (g_tempPreset == TEMP_PRESETS[i]) checked = ID_TEMP_PRESET_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_TEMP_PRESET_FIRST, ID_TEMP_PRESET_FIRST + count - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildIgnoredMenu(std::vector<ignore_devices::VidPid>& ignored) {
-    ignored = ignore_devices::Parse(LoadIgnoreDevicesRaw());
-    if (ignored.size() > 64) ignored.resize(64);
-    HMENU sub = CreatePopupMenu();
-    if (ignored.empty()) {
-        AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, T(L"None"));
-        return sub;
-    }
-    for (size_t i = 0; i < ignored.size(); ++i) {
-        std::wstring id = ignore_devices::FormatPair(ignored[i].vid, ignored[i].pid);
-        AppendMenuW(sub, MF_STRING, ID_UNIGNORE_FIRST + (UINT)i,
-                    TF(L"Unignore {id}", { { L"id", id } }).c_str());
-    }
-    return sub;
-}
-
-HMENU BuildTempAlertMenu() {
-    HMENU sub = CreatePopupMenu();
-    AppendMenuW(sub, MF_STRING, ID_TEMP_ALERT_OFF, T(L"Off"));
-    AppendMenuW(sub, MF_STRING, ID_TEMP_ALERT_MATCH, TempAlertMatchLabel().c_str());
-    AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    UINT checked = ID_TEMP_ALERT_OFF;
-    if (g_tempAlertC == sysmon::kTempAlertMatchPreset) checked = ID_TEMP_ALERT_MATCH;
-    const UINT count = ARRAYSIZE(sysmon::kTempAlertOptions);
-    for (UINT i = 0; i < count; i++) {
-        AppendMenuW(sub, MF_STRING, ID_TEMP_ALERT_FIRST + i,
-                    (std::to_wstring(sysmon::kTempAlertOptions[i]) + L" °C").c_str());
-        if (g_tempAlertC == sysmon::kTempAlertOptions[i]) checked = ID_TEMP_ALERT_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_TEMP_ALERT_OFF, ID_TEMP_ALERT_FIRST + count - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildPollSystemMenu() {
-    HMENU sub = CreatePopupMenu();
-    const UINT count = ARRAYSIZE(SYS_POLL_SECONDS);
-    UINT checked = 0;
-    for (UINT i = 0; i < count; i++) {
-        DWORD s = SYS_POLL_SECONDS[i];
-        AppendMenuW(sub, MF_STRING, ID_SYS_POLL_FIRST + i, FormatDurationLabel(s).c_str());
-        if (s == g_sysPollSeconds) checked = ID_SYS_POLL_FIRST + i;
-    }
-    if (checked) CheckMenuRadioItem(sub, ID_SYS_POLL_FIRST, ID_SYS_POLL_FIRST + count - 1, checked, MF_BYCOMMAND);
-    return sub;
-}
-
 std::wstring StripPlaceLabel(bool farLeft, bool beforeApps) {
     if (farLeft) return T(L"Left end of the taskbar");
     if (beforeApps) return T(L"Just before the taskbar apps");
     return T(L"Next to the clock");
-}
-
-HMENU BuildStripPlaceMenu(UINT leftId, UINT beforeId, UINT clockId, bool farLeft, bool beforeApps, bool enabled) {
-    HMENU sub = CreatePopupMenu();
-    UINT f = MF_STRING | (enabled ? 0 : MF_GRAYED);
-    AppendMenuW(sub, f, leftId, T(L"Left end of the taskbar"));
-    AppendMenuW(sub, f, beforeId, T(L"Just before the taskbar apps"));
-    AppendMenuW(sub, f, clockId, T(L"Next to the clock"));
-    UINT checked = farLeft ? leftId : beforeApps ? beforeId : clockId;
-    CheckMenuRadioItem(sub, leftId, clockId, checked, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildStripOrderMenu() {
-    HMENU sub = CreatePopupMenu();
-    UINT f = MF_STRING | (g_wantWidget && !SplitStrips() && AnyReading() ? 0 : MF_GRAYED);
-    AppendMenuW(sub, f, ID_BATTERIES_FIRST, T(L"Batteries first"));
-    AppendMenuW(sub, f, ID_VITALS_FIRST, T(L"System first"));
-    CheckMenuRadioItem(sub, ID_BATTERIES_FIRST, ID_VITALS_FIRST, g_vitalsFirst ? ID_VITALS_FIRST : ID_BATTERIES_FIRST, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildTaskbarOffsetMenu(bool includeMakeRoom) {
-    HMENU sub = CreatePopupMenu();
-    UINT f = MF_STRING | (g_wantWidget ? 0 : MF_GRAYED);
-    const UINT count = ARRAYSIZE(POSITION_OFFSETS);
-    const int current = LoadTaskbarOffset();
-    UINT checked = ID_POSITION_FIRST + count;
-    for (UINT i = 0; i < count; i++) {
-        int px = POSITION_OFFSETS[i];
-        std::wstring label = px ? TF(L"{px} px from the notification area", { { L"px", std::to_wstring(px) } })
-                                : T(L"Next to the notification area");
-        AppendMenuW(sub, f, ID_POSITION_FIRST + i, label.c_str());
-        if (px == current) checked = ID_POSITION_FIRST + i;
-    }
-    std::wstring custom = checked == ID_POSITION_FIRST + count
-                              ? TF(L"Custom ({px} px)...", { { L"px", std::to_wstring(current) } })
-                              : std::wstring(T(L"Custom..."));
-    AppendMenuW(sub, f, ID_POSITION_FIRST + count, custom.c_str());
-    CheckMenuRadioItem(sub, ID_POSITION_FIRST, ID_POSITION_FIRST + count, checked, MF_BYCOMMAND);
-    if (includeMakeRoom) {
-        AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(sub, f | (g_makeRoom ? MF_CHECKED : 0), ID_MAKE_ROOM, T(L"Make room for other taskbar widgets"));
-    }
-    return sub;
-}
-
-HMENU BuildVerticalPlaceMenu() {
-    HMENU sub = CreatePopupMenu();
-    AppendMenuW(sub, MF_STRING, ID_PLACE_AUTO, T(L"Automatic (keeps clear of app icons)"));
-    AppendMenuW(sub, MF_STRING, ID_PLACE_TOP, T(L"Top of the taskbar"));
-    AppendMenuW(sub, MF_STRING, ID_PLACE_TRAY, T(L"Above the notification area"));
-    AppendMenuW(sub, MF_STRING, ID_PLACE_BOTTOM,
-                T(L"Bottom of the taskbar (moves the taskbar icons up, Windows 11)"));
-    CheckMenuRadioItem(sub, ID_PLACE_AUTO, ID_PLACE_BOTTOM,
-                       g_verticalPlace == widget::VerticalPlace::Top ? ID_PLACE_TOP
-                       : g_verticalPlace == widget::VerticalPlace::AboveTray ? ID_PLACE_TRAY
-                       : g_verticalPlace == widget::VerticalPlace::Bottom ? ID_PLACE_BOTTOM : ID_PLACE_AUTO,
-                       MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildMonitorMenu(std::vector<widget::MonitorOption>& monitors) {
-    monitors = widget::OtherMonitors();
-    if (monitors.size() > 31) monitors.resize(31);
-    HMENU sub = CreatePopupMenu();
-    UINT f = MF_STRING | (g_wantWidget ? 0 : MF_GRAYED);
-    AppendMenuW(sub, f, ID_MONITOR_ALL, T(L"All monitors"));
-    AppendMenuW(sub, f, ID_MONITOR_MAIN, T(L"Main monitor only"));
-    UINT checked = g_widgetMonitor == L"main" ? ID_MONITOR_MAIN : ID_MONITOR_ALL;
-    bool found = g_widgetMonitor == L"all" || g_widgetMonitor == L"main";
-    std::vector<std::wstring> ids;
-    for (const auto& mo : monitors) ids.push_back(mo.id);
-    int chosen = found ? -1 : widget::FindMonitor(ids, g_widgetMonitor);
-    for (UINT i = 0; i < monitors.size(); i++) {
-        AppendMenuW(sub, f, ID_MONITOR_FIRST + i, TF(L"{monitor} only", { { L"monitor", monitors[i].label } }).c_str());
-        if ((int)i == chosen) { checked = ID_MONITOR_FIRST + i; found = true; }
-    }
-    if (!found) {
-        AppendMenuW(sub, MF_STRING | MF_GRAYED, ID_MONITOR_FIRST + 31, T(L"Chosen monitor (not connected, shown on main)"));
-        checked = ID_MONITOR_FIRST + 31;
-    }
-    CheckMenuRadioItem(sub, ID_MONITOR_ALL, ID_MONITOR_FIRST + 31, checked, MF_BYCOMMAND);
-    return sub;
-}
-
-HMENU BuildLanguageMenu(std::vector<i18n::Language>& languages) {
-    i18n::Init();
-    languages = i18n::Available();
-    if (languages.size() > 64) languages.resize(64);
-    static HBITMAP russianFlag = LoadBitmapW(g_inst, L"FLAG_RU");
-    HMENU sub = CreatePopupMenu();
-    AppendMenuW(sub, MF_STRING, ID_LANG_AUTO, T(L"Automatic (Windows language)"));
-    AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    UINT checked = ID_LANG_AUTO;
-    for (UINT i = 0; i < languages.size(); i++) {
-        AppendMenuW(sub, MF_STRING, ID_LANG_FIRST + i, languages[i].name.c_str());
-        if (russianFlag && _wcsicmp(languages[i].code.c_str(), L"ru") == 0) {
-            MENUITEMINFOW item{ sizeof(item) };
-            item.fMask = MIIM_BITMAP;
-            item.hbmpItem = russianFlag;
-            SetMenuItemInfoW(sub, ID_LANG_FIRST + i, FALSE, &item);
-        }
-        if (!i18n::Choice().empty() && _wcsicmp(languages[i].code.c_str(), i18n::Choice().c_str()) == 0)
-            checked = ID_LANG_FIRST + i;
-    }
-    CheckMenuRadioItem(sub, ID_LANG_AUTO, ID_LANG_FIRST + 63, checked, MF_BYCOMMAND);
-    AppendMenuW(sub, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(sub, MF_STRING, ID_LANG_ADD, T(L"Add your own language..."));
-    return sub;
-}
-
-// Builds the organized fallback context menu (used by Shift + click and keyboard access).
-MenuModel BuildMenu(MenuIcons& icons) {
-    HMENU m = CreatePopupMenu();
-    std::vector<std::wstring> keys;
-    std::vector<TrayEntry*> all = OrderedEntries(false), shown = OrderedEntries(true);
-    if (all.empty()) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"No devices with battery info found"));
-    else AppendMenuW(m, MF_STRING | MF_GRAYED, 0, T(L"Point at a device to show, hide or move it"));
-    for (TrayEntry* e : all) {
-        const std::wstring& k = e->st.key;
-        UINT base = ID_DEVICE_FIRST + (UINT)keys.size() * DEV_STRIDE;
-        auto pos = std::find(shown.begin(), shown.end(), e);
-        bool canLeft = pos != shown.end() && pos != shown.begin();
-        bool canRight = pos != shown.end() && pos + 1 != shown.end();
-        HMENU sub = BuildDeviceSubmenu(*e, base, canLeft, canRight, &icons, true);
-        std::wstring line = DisplayName(*e) + L":  " + StatusText(*e) + L"   [" + T(e->st.via) + L"]";
-        AppendMenuW(m, MF_POPUP | (IsHidden(k) ? 0 : MF_CHECKED), (UINT_PTR)sub, line.c_str());
-        icons.SetLast(m, widget::DeviceGlyph(e->st.kind, e->st.via == L"Bluetooth"));
-        keys.push_back(k);
-    }
-    if (!g_unsupported.empty()) {
-        std::wstring title = TF(L"No battery info ({count})", { { L"count", std::to_wstring(g_unsupported.size()) } });
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)BuildUnsupportedMenu(), title.c_str());
-    }
-    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-
-    // Batteries submenu
-    std::vector<ignore_devices::VidPid> ignored;
-    {
-        HMENU batMenu = CreatePopupMenu();
-        AppendMenuW(batMenu, MF_STRING | (g_dimSleeping ? MF_CHECKED : 0), ID_DIM_SLEEPING, T(L"Dim sleeping devices"));
-        AppendMenuW(batMenu, MF_STRING | (g_hideLastKnown ? MF_CHECKED : 0), ID_HIDE_LAST_KNOWN,
-                    T(L"Hide last known / asleep devices"));
-        AppendMenuW(batMenu, MF_STRING | (g_keepMouseLastKnown ? MF_CHECKED : 0) | (g_hideLastKnown ? 0 : MF_GRAYED),
-                    ID_KEEP_MOUSE_LAST_KNOWN, T(L"Keep last known battery for mice"));
-        AppendMenuW(batMenu, MF_STRING | (g_showDisconnectedDevices ? MF_CHECKED : 0), ID_SHOW_DISCONNECTED,
-                    T(L"Show disconnected devices"));
-        UINT emptyFlags = MF_STRING | (g_trayWhenEmpty ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED);
-        AppendMenuW(batMenu, emptyFlags, ID_TRAY_WHEN_EMPTY, T(L"Move to tray when no devices"));
-        AppendMenuW(batMenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(batMenu, MF_STRING | (g_recordHistory ? MF_CHECKED : 0), ID_RECORD_HISTORY,
-                    T(L"Record battery history"));
-        AppendMenuW(batMenu, MF_POPUP, (UINT_PTR)BuildChargeLimitMenu(),
-                    T(L"Notify when charged to (saves the battery)"));
-        AppendMenuW(batMenu, MF_POPUP | (g_recordHistory ? 0 : MF_GRAYED), (UINT_PTR)BuildEveningReminderMenu(),
-                    T(L"Evening charge reminder"));
-        AppendMenuW(batMenu, MF_STRING | (g_chargedAlert ? MF_CHECKED : 0), ID_CHARGED_ALERT,
-                    T(L"Notify when fully charged"));
-        AppendMenuW(batMenu, MF_STRING | (g_tieredAlerts ? MF_CHECKED : 0), ID_TIERED_ALERTS,
-                    T(L"Warn again at 10% and 5%"));
-        AppendMenuW(batMenu, MF_STRING | (g_shortRuntimeAlert ? MF_CHECKED : 0) | (g_recordHistory ? 0 : MF_GRAYED),
-                    ID_SHORT_RUNTIME_ALERT, T(L"Warn when a battery won't last the day"));
-        AppendMenuW(batMenu, MF_POPUP, (UINT_PTR)BuildAlertSoundMenu(), T(L"Alert sound"));
-        AppendMenuW(batMenu, MF_POPUP, (UINT_PTR)BuildOsdModeMenu(), T(L"In-game alerts"));
-        AppendMenuW(batMenu, MF_POPUP, (UINT_PTR)BuildOsdCornerMenu(), T(L"In-game alert corner"));
-        AppendMenuW(batMenu, MF_POPUP, (UINT_PTR)BuildTrackingMenu(), T(L"Battery tracking"));
-        AppendMenuW(batMenu, MF_POPUP, (UINT_PTR)BuildPollBatteryMenu(), T(L"Check battery every"));
-        AppendMenuW(batMenu, MF_SEPARATOR, 0, nullptr);
-        HMENU ignoredMenu = BuildIgnoredMenu(ignored);
-        AppendMenuW(batMenu, MF_POPUP | (ignored.empty() ? MF_GRAYED : 0), (UINT_PTR)ignoredMenu,
-                    T(L"Ignored devices..."));
-        AppendMenuW(batMenu, MF_STRING, ID_DASHBOARD, T(L"Device dashboard..."));
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)batMenu, T(L"Batteries"));
-        icons.SetLast(m, 0xE83F);  // Battery
-    }
-
-    // System submenu
-    {
-        HMENU sysMenu = CreatePopupMenu();
-        const wchar_t* labels[] = { L"CPU", L"RAM usage", L"GPU", L"GPU memory", L"Storage", L"Network", L"Laptop battery" };
-        std::vector<int> visibleSys;
-        for (int id : g_systemOrder) {
-            if (id == 6 && !g_hasLaptopBat) continue;
-            visibleSys.push_back(id);
-        }
-        for (size_t idx = 0; idx < visibleSys.size(); ++idx) {
-            int item = visibleSys[idx];
-            bool canUp = idx > 0, canDown = idx + 1 < visibleSys.size();
-            HMENU itemMenu = CreatePopupMenu();
-            if (item == 0) {
-                AppendMenuW(itemMenu, MF_STRING | (g_showCpu ? MF_CHECKED : 0), ID_SHOW_CPU, T(L"Show CPU usage"));
-                AppendMenuW(itemMenu, MF_STRING | (g_showCpuTemp ? MF_CHECKED : 0), ID_SHOW_CPU_TEMP,
-                            T(L"Show CPU temperature"));
-                AppendMenuW(itemMenu, MF_STRING | (g_showCpuW ? MF_CHECKED : 0), ID_SHOW_CPU_W,
-                            T(L"Show CPU power (watts)"));
-                if (cputemp::HelperInstalled()) {
-                    AppendMenuW(itemMenu, MF_SEPARATOR, 0, nullptr);
-                    AppendMenuW(itemMenu, MF_STRING, ID_REMOVE_TEMP, T(L"Remove the CPU temperature helper..."));
-                }
-            } else if (item == 1) {
-                AppendMenuW(itemMenu, MF_STRING | (g_showRam ? MF_CHECKED : 0), ID_SHOW_RAM, T(L"Show RAM usage"));
-            } else if (item == 2) {
-                AppendMenuW(itemMenu, MF_STRING | (g_showGpu ? MF_CHECKED : 0), ID_SHOW_GPU, T(L"Show GPU usage"));
-                AppendMenuW(itemMenu, MF_STRING | (g_showGpuTemp ? MF_CHECKED : 0), ID_SHOW_GPU_TEMP,
-                            T(L"Show GPU temperature"));
-                AppendMenuW(itemMenu, MF_STRING | (g_showGpuClocks ? MF_CHECKED : 0), ID_SHOW_GPU_CLOCKS,
-                            T(L"Show GPU clocks (MHz)"));
-                AppendMenuW(itemMenu, MF_STRING | (g_showGpuW ? MF_CHECKED : 0), ID_SHOW_GPU_W,
-                            T(L"Show GPU power (watts)"));
-            } else if (item == 3) {
-                AppendMenuW(itemMenu, MF_STRING | (g_showVram ? MF_CHECKED : 0), ID_SHOW_VRAM, T(L"Show GPU memory"));
-            } else if (item == 4) {
-                AppendMenuW(itemMenu, MF_STRING | (g_showDiskTemp ? MF_CHECKED : 0), ID_SHOW_DISK_TEMP,
-                            T(L"Show storage temperature"));
-                AppendMenuW(itemMenu, MF_STRING | (g_showDiskUse ? MF_CHECKED : 0), ID_SHOW_DISK_USE,
-                            T(L"Show storage usage"));
-            } else if (item == 5) {
-                AppendMenuW(itemMenu, MF_STRING | (g_showNetSpeed ? MF_CHECKED : 0), ID_SHOW_NET_SPEED,
-                            T(L"Show network speed"));
-                auto st = netmon::GetSpeedTest();
-                AppendMenuW(itemMenu, MF_STRING | (st.state == netmon::TestState::Running ? MF_GRAYED : 0),
-                            ID_RUN_SPEED_TEST, T(L"Run speed test"));
-            } else if (item == 6) {
-                AppendMenuW(itemMenu, MF_STRING | (g_showLaptopBat ? MF_CHECKED : 0), ID_SHOW_LAPTOP_BAT,
-                            T(L"Show laptop battery (%)"));
-                AppendMenuW(itemMenu, MF_STRING | (g_showLaptopBatW ? MF_CHECKED : 0), ID_SHOW_LAPTOP_BAT_W,
-                            T(L"Show battery power (watts)"));
-            }
-            AppendMenuW(itemMenu, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(itemMenu, MF_STRING | (canUp ? 0 : MF_GRAYED), ID_SYS_MOVE_FIRST + item * 2, T(L"Move earlier"));
-            AppendMenuW(itemMenu, MF_STRING | (canDown ? 0 : MF_GRAYED), ID_SYS_MOVE_FIRST + item * 2 + 1, T(L"Move later"));
-            AppendMenuW(sysMenu, MF_POPUP, (UINT_PTR)itemMenu, T(labels[item]));
-        }
-        AppendMenuW(sysMenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(sysMenu, MF_STRING, ID_SYSTEM_DASHBOARD, T(L"System vitals dashboard..."));
-        AppendMenuW(sysMenu, MF_POPUP, (UINT_PTR)BuildTempPresetMenu(), T(L"Temperature colours"));
-        AppendMenuW(sysMenu, MF_POPUP, (UINT_PTR)BuildTempAlertMenu(), T(L"High temperature alert"));
-        AppendMenuW(sysMenu, MF_POPUP, (UINT_PTR)BuildPollSystemMenu(), T(L"Check system every"));
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)sysMenu, T(L"System"));
-        icons.SetLast(m, 0xE950);  // Diagnostic / Chip
-    }
-
-    // Appearance submenu
-    std::vector<widget::MonitorOption> monitors;
-    {
-        HMENU appMenu = CreatePopupMenu();
-        AppendMenuW(appMenu, MF_STRING | (g_wantWidget && !g_myFinder ? MF_CHECKED : 0), ID_MODE_WIDGET,
-                    T(L"Show on the taskbar (icon + percentage)"));
-        AppendMenuW(appMenu, MF_STRING | (!g_wantWidget ? MF_CHECKED : 0), ID_MODE_TRAY, T(L"Show as tray icons"));
-        if (g_myFinder || FindWindowW(L"MyFinderApp", nullptr))
-            AppendMenuW(appMenu, MF_STRING | (g_wantWidget && g_myFinder ? MF_CHECKED : 0), ID_MODE_MYFINDER,
-                        T(L"Show on MyDockFinder (experimental)"));
-        AppendMenuW(appMenu, MF_STRING | (g_trayDeviceIcons ? MF_CHECKED : 0) | (g_wantWidget ? MF_GRAYED : 0),
-                    ID_TRAY_DEVICE_ICONS, T(L"Tray icons show the device type"));
-        AppendMenuW(appMenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(appMenu, MF_POPUP | (g_wantWidget && !g_myFinder ? 0 : MF_GRAYED),
-                    (UINT_PTR)BuildStripPlaceMenu(ID_BAT_LEFT, ID_BAT_BEFORE, ID_BAT_CLOCK, g_farLeft, g_beforeApps,
-                                                  g_wantWidget && !g_myFinder),
-                    T(L"Battery strip position"));
-        AppendMenuW(appMenu, MF_POPUP | (g_wantWidget && AnyReading() && !g_myFinder ? 0 : MF_GRAYED),
-                    (UINT_PTR)BuildStripPlaceMenu(ID_VIT_LEFT, ID_VIT_BEFORE, ID_VIT_CLOCK, g_vitalsFarLeft,
-                                                  g_vitalsBeforeApps, g_wantWidget && AnyReading() && !g_myFinder),
-                    T(L"System strip position"));
-        AppendMenuW(appMenu, MF_POPUP | (g_wantWidget && !SplitStrips() && AnyReading() ? 0 : MF_GRAYED),
-                    (UINT_PTR)BuildStripOrderMenu(), T(L"Strip order"));
-        AppendMenuW(appMenu, MF_POPUP | (g_wantWidget ? 0 : MF_GRAYED), (UINT_PTR)BuildTaskbarOffsetMenu(true),
-                    T(L"Position on the taskbar"));
-        if (widget::Vertical())
-            AppendMenuW(appMenu, MF_POPUP, (UINT_PTR)BuildVerticalPlaceMenu(), T(L"Position on a vertical taskbar"));
-        HMENU monSub = BuildMonitorMenu(monitors);
-        if (!monitors.empty())
-            AppendMenuW(appMenu, MF_POPUP | (g_wantWidget ? 0 : MF_GRAYED), (UINT_PTR)monSub,
-                        T(L"Show the widget on"));
-        else
-            DestroyMenu(monSub);
-        AppendMenuW(appMenu, MF_SEPARATOR, 0, nullptr);
-        UINT wf = MF_STRING | (g_wantWidget ? 0 : MF_GRAYED);
-        AppendMenuW(appMenu, wf | (g_customIcons ? MF_CHECKED : 0), ID_CUSTOM_ICONS, T(L"Custom crisp vector icons"));
-        AppendMenuW(appMenu, wf | (g_twoRows ? MF_CHECKED : 0), ID_TWO_ROWS, T(L"Compact 2-row layout"));
-        AppendMenuW(appMenu, wf | (g_stacked ? MF_CHECKED : 0), ID_STACKED, T(L"Icons above percentages (narrower)"));
-        AppendMenuW(appMenu, wf | (g_showPercentSign ? MF_CHECKED : 0), ID_PERCENT_SIGN, T(L"Show percent sign (%)"));
-        AppendMenuW(appMenu, wf | (g_ringStyle ? MF_CHECKED : 0), ID_RING_STYLE, T(L"Ring style (icon inside a battery ring)"));
-        AppendMenuW(appMenu, wf | (g_animateCharging ? MF_CHECKED : 0), ID_ANIMATE_CHARGING, T(L"Animate charging devices"));
-        AppendMenuW(appMenu, wf | (g_connectionIcons ? MF_CHECKED : 0), ID_CONNECTION_ICONS, T(L"Mark devices on a 2.4 GHz receiver"));
-        AppendMenuW(appMenu, wf | (g_runtimeWidget ? MF_CHECKED : 0), ID_RUNTIME_WIDGET,
-                    T(L"Show estimated time instead of % (when available)"));
-        AppendMenuW(appMenu, wf | (g_hoverCard ? MF_CHECKED : 0), ID_HOVER_CARD,
-                    T(L"Show a card when the mouse rests on a device"));
-        AppendMenuW(appMenu, MF_STRING | (g_hoverChart ? MF_CHECKED : 0) | (g_wantWidget && g_hoverCard ? 0 : MF_GRAYED),
-                    ID_HOVER_CHART, T(L"Show live charts in the card"));
-        AppendMenuW(appMenu, wf | (g_widgetBackground ? MF_CHECKED : 0), ID_WIDGET_BACKGROUND,
-                    T(L"Background behind taskbar text (for transparent taskbars)"));
-        AppendMenuW(appMenu, MF_STRING | (g_brandColors ? MF_CHECKED : 0), ID_BRAND_COLORS,
-                    T(L"Brand colors (Razer green, Logitech blue, ...)"));
-        AppendMenuW(appMenu, MF_STRING | (g_systemColors ? MF_CHECKED : 0), ID_SYSTEM_COLORS,
-                    T(L"System colors (CPU blue, RAM purple, GPU green, ...)"));
-        AppendMenuW(m, MF_POPUP, (UINT_PTR)appMenu, T(L"Appearance"));
-        icons.SetLast(m, 0xE790);  // Color
-    }
-
-    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    std::vector<i18n::Language> languages;
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)BuildLanguageMenu(languages), T(L"Language"));
-    icons.SetLast(m, 0xE774);  // Globe
-    AppendMenuW(m, MF_STRING, ID_DASHBOARD, T(L"Device dashboard..."));
-    AppendMenuW(m, MF_STRING | (AutostartEnabled() ? MF_CHECKED : 0), ID_AUTOSTART, T(L"Start with Windows"));
-    AppendMenuW(m, MF_STRING | (g_pollLessFullscreen.load() ? MF_CHECKED : 0), ID_POLL_LESS_FULLSCREEN,
-                T(L"Poll less during full-screen games"));
-    AppendMenuW(m, MF_STRING | (g_localApiPipe ? MF_CHECKED : 0), ID_LOCAL_API_PIPE,
-                T(L"Local JSON pipe (\\\\.\\pipe\\TaskbarVitals)"));
-    AppendMenuW(m, MF_STRING, ID_EXPORT_SETTINGS, T(L"Export settings..."));
-    AppendMenuW(m, MF_STRING, ID_IMPORT_SETTINGS, T(L"Import settings..."));
-    AppendMenuW(m, MF_STRING, ID_REPORT, T(L"Request support for a device..."));
-    AppendMenuW(m, MF_STRING, ID_SUPPORT, T(L"Support the project..."));
-    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING | (updates::Busy() ? MF_GRAYED : 0), ID_UPDATE, updates::MenuLabel().c_str());
-    UINT updateFlags = MF_STRING | (updates::AutomaticEnabled() ? MF_CHECKED : 0) |
-                       (updates::Supported() ? 0 : MF_GRAYED);
-    AppendMenuW(m, updateFlags, ID_AUTO_UPDATE, T(L"Automatically check for updates"));
-    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING, ID_REFRESH, T(L"Refresh now"));
-    AppendMenuW(m, MF_STRING, ID_EXIT, T(L"Exit"));
-    icons.Set(m, ID_REFRESH, false, 0xE72C);         // Refresh
-    icons.Set(m, ID_REPORT, false, 0xE897);          // Help
-    icons.Set(m, ID_SUPPORT, false, 0xEB51);         // Heart
-    icons.Set(m, ID_UPDATE, false, 0xE777);          // UpdateRestore
-    icons.Set(m, ID_EXIT, false, 0xE711);            // Cancel
-    MenuModel model;
-    model.menu = m;
-    model.keys = std::move(keys);
-    model.languages = std::move(languages);
-    model.monitors = std::move(monitors);
-    model.ignored = std::move(ignored);
-    return model;
 }
 
 // Runs a command chosen from a menu or the settings panel (list-position ids are resolved against `model`).
@@ -1258,17 +764,9 @@ void RunCommand(UINT cmd, const MenuModel& model) {
         case ID_RECORD_HISTORY: g_recordHistory = !g_recordHistory; SaveRecordHistory(g_recordHistory); UpdateWidget(); break;
         case ID_LIMIT_OFF: SetChargeLimit(0); break;
         case ID_EVENING_REMINDER_OFF: SetEveningReminderHour(0); break;
-        case ID_DASHBOARD:
-        case ID_SYSTEM_DASHBOARD:
-            dashboard::Show(g_hwnd, cmd == ID_SYSTEM_DASHBOARD ? 4 : 0);
-            {
-                std::vector<DeviceStatus> live;
-                for (auto& [k, e] : g_entries) live.push_back(e.st);
-                dashboard::UpdateDevices(live, battery_history::GetStore());
-                TickSystemReadings(true);
-                dashboard::UpdateVitals(BuildDashboardVitals());
-            }
-            break;
+        case ID_DASHBOARD: OpenControlCenter(-1); break;
+        case ID_SYSTEM_DASHBOARD: OpenControlCenter(dashboard::kTabVitals); break;
+        case ID_OPEN_FLYOUT: OpenControlCenter(dashboard::kTabSettings); break;
         case ID_CHARGED_ALERT: g_chargedAlert = !g_chargedAlert; SaveBoolSetting(L"ChargedAlert", g_chargedAlert); break;
         case ID_TIERED_ALERTS: g_tieredAlerts = !g_tieredAlerts; SaveBoolSetting(L"TieredAlerts", g_tieredAlerts); break;
         case ID_SHORT_RUNTIME_ALERT: g_shortRuntimeAlert = !g_shortRuntimeAlert; SaveBoolSetting(L"ShortRuntimeAlert", g_shortRuntimeAlert); break;
@@ -1358,6 +856,20 @@ void RunCommand(UINT cmd, const MenuModel& model) {
         case ID_IMPORT_SETTINGS: ImportSettings(); break;
         case ID_POLL_LESS_FULLSCREEN: SetPollLessFullscreen(!g_pollLessFullscreen.load()); break;
         case ID_LOCAL_API_PIPE: SetLocalApiPipe(!g_localApiPipe); break;
+        case ID_UI_THEME_GLASS_DARK: SetUiTheme(fluent::ThemePreset::GlassDark); break;
+        case ID_UI_THEME_FLUENT_DARK: SetUiTheme(fluent::ThemePreset::FluentDark); break;
+        case ID_UI_THEME_FLUENT_LIGHT: SetUiTheme(fluent::ThemePreset::FluentLight); break;
+        case ID_UI_THEME_FLUENT_SYSTEM: SetUiTheme(fluent::ThemePreset::FluentSystem); break;
+        case ID_TEST_ALERT: TestAlertAndSound(); break;
+        case ID_RESET_SETTINGS: ResetSettingsToDefaults(); break;
+        case ID_PRESET_MINIMAL: ApplyTaskbarPreset(0); break;
+        case ID_PRESET_COMPACT: ApplyTaskbarPreset(1); break;
+        case ID_PRESET_GAMER: ApplyTaskbarPreset(2); break;
+        case ID_QUIET_HOURS_OFF: SetQuietHours(quiet_hours::Mode::Off); break;
+        case ID_QUIET_HOURS_22_08: SetQuietHours(quiet_hours::Mode::Night22To08); break;
+        case ID_QUIET_HOURS_23_07: SetQuietHours(quiet_hours::Mode::Night23To07); break;
+        case ID_QUIET_HOURS_00_08: SetQuietHours(quiet_hours::Mode::Night00To08); break;
+        case ID_QUIET_HOURS_FULLSCREEN: SetQuietHours(quiet_hours::Mode::FullscreenOnly); break;
         case ID_EXIT: DestroyWindow(g_hwnd); break;
         default: {
             int sysItem = -1, sysDir = 0;
@@ -1376,21 +888,11 @@ void RunCommand(UINT cmd, const MenuModel& model) {
                     case DEV_RESET_NAME: ResetDeviceName(key); break;
                     case DEV_ALERT_DEFAULT: SetAlertOverride(key, alerts::kUseDefault); break;
                     case DEV_ALERT_OFF: SetAlertOverride(key, alerts::kDisabled); break;
-                    case DEV_HISTORY: {
-                        auto it = g_entries.find(key);
-                        if (it != g_entries.end())
-                            battery_history::Show(g_hwnd, key, DisplayName(it->second));
-                        break;
-                    }
-                    case DEV_DASHBOARD: {
-                        dashboard::Show(g_hwnd);
-                        std::vector<DeviceStatus> live;
-                        for (auto& [k, e] : g_entries) live.push_back(e.st);
-                        dashboard::UpdateDevices(live, battery_history::GetStore());
+                    case DEV_HISTORY:
+                    case DEV_DASHBOARD:
+                        OpenControlCenter(dashboard::kTabDevices);
                         dashboard::SelectDevice(key);
-                        TickSystemReadings(true);
                         break;
-                    }
                     case DEV_IGNORE: IgnoreDevice(key); break;
                     case DEV_ALERT_FIRST:
                         if (devCmd.alertSlot >= 0 && devCmd.alertSlot < alerts::kThresholdCount)
@@ -1459,39 +961,14 @@ void RunCommand(UINT cmd, const MenuModel& model) {
             break;
         }
     }
+    if (cmd != 0 && cmd != ID_EXIT) {
+        if (dashboard::IsOpen() && (cmd == ID_REFRESH || cmd == ID_RESET_SETTINGS || cmd >= ID_DEVICE_FIRST))
+            PushDashboardDevices();
+        dashboard::RefreshSettings();
+    }
 }
 
-// Shows `menu` at the cursor and returns the chosen command (0 if none).
-UINT TrackAtCursor(HMENU menu) {
-    POINT pt;
-    GetCursorPos(&pt);
-    SetForegroundWindow(g_hwnd);
-    TPMPARAMS tpm{ sizeof(tpm) };
-    HWND under = GetAncestor(WindowFromPoint(pt), GA_ROOT);
-    wchar_t cls[32] = {};
-    if (under) GetClassNameW(under, cls, ARRAYSIZE(cls));
-    bool fromTaskbar = !wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd");
-    if (fromTaskbar) GetWindowRect(under, &tpm.rcExclude);
-    bool sideBar = fromTaskbar && tpm.rcExclude.bottom - tpm.rcExclude.top > tpm.rcExclude.right - tpm.rcExclude.left;
-    UINT cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | (sideBar ? TPM_HORIZONTAL : TPM_VERTICAL) |
-                                          (i18n::Rtl() ? TPM_LAYOUTRTL : 0),
-                                pt.x, pt.y, g_hwnd, fromTaskbar ? &tpm : nullptr);
-    PostMessageW(g_hwnd, WM_NULL, 0, 0);
-    return cmd;
-}
-
-// The full menu: Shift + click and the keyboard keep it as the complete fallback to the settings panel.
-void ShowMenu() {
-    ApplyMenuTheme(g_lightTaskbar);
-    MenuIcons icons(g_lightTaskbar);  // freed after the menu closes
-    MenuModel model = BuildMenu(icons);
-    UINT cmd = TrackAtCursor(model.menu);
-    DestroyMenu(model.menu);
-    memory_trim::Soon();
-    RunCommand(cmd, model);
-}
-
-// ---- settings panel (panel.cpp) ----------------------------------------------------------------
+// ---- Fluent settings model, subpages, Quick Flyout, mini menu, and Control Center Hub --------
 
 MenuModel g_panelModel;
 
@@ -1529,6 +1006,36 @@ std::wstring CurrentVerticalLabel() {
     }
 }
 
+std::wstring CurrentUiThemeLabel(fluent::ThemePreset preset) {
+    switch (preset) {
+        case fluent::ThemePreset::FluentDark:   return T(L"Fluent Acrylic (Dark)");
+        case fluent::ThemePreset::FluentLight:  return T(L"Fluent Acrylic (Light)");
+        case fluent::ThemePreset::FluentSystem: return T(L"Fluent Acrylic (System)");
+        case fluent::ThemePreset::GlassDark:
+        default:                                return T(L"Glass Dark");
+    }
+}
+
+std::wstring QuietHoursLabel(quiet_hours::Mode mode) {
+    switch (mode) {
+        case quiet_hours::Mode::Night22To08:    return L"22:00 \u2013 08:00";
+        case quiet_hours::Mode::Night23To07:    return L"23:00 \u2013 07:00";
+        case quiet_hours::Mode::Night00To08:    return L"00:00 \u2013 08:00";
+        case quiet_hours::Mode::FullscreenOnly: return T(L"During full-screen apps");
+        case quiet_hours::Mode::Off:
+        default:                                return T(L"Off");
+    }
+}
+
+std::wstring CurrentTaskbarPresetLabel() {
+    switch (ActiveTaskbarPreset()) {
+        case 0:  return T(L"Minimal");
+        case 1:  return T(L"Compact");
+        case 2:  return T(L"Gamer");
+        default: return T(L"Custom");
+    }
+}
+
 void PanelBuild(panel::Model& out) {
     g_panelModel = MenuModel{};
     i18n::Init();
@@ -1537,38 +1044,45 @@ void PanelBuild(panel::Model& out) {
     g_panelModel.monitors = widget::OtherMonitors();
     if (g_panelModel.monitors.size() > 31) g_panelModel.monitors.resize(31);
 
-    auto addHeader = [](std::vector<panel::Row>& list, const std::wstring& title) {
+    auto addHeader = [](std::vector<panel::Row>& list, const std::wstring& title, int group = 0) {
         panel::Row r;
         r.kind = panel::RowKind::SectionHeader;
         r.label = title;
+        r.group = group;
         list.push_back(std::move(r));
     };
     auto addToggle = [](std::vector<panel::Row>& list, UINT id, const std::wstring& label, bool on,
-                        bool grayed = false, bool indented = false, bool newCard = false) {
+                        bool grayed = false, bool indented = false, bool newCard = false, int group = 0,
+                        const std::wstring& sublabel = L"") {
         panel::Row r;
         r.kind = panel::RowKind::Toggle;
         r.id = id;
         r.label = label;
+        r.sublabel = sublabel;
         r.on = on;
         r.grayed = grayed;
         r.indented = indented;
         r.newCard = newCard;
+        r.group = group;
         list.push_back(std::move(r));
     };
     auto addChoice = [](std::vector<panel::Row>& list, UINT popupId, const std::wstring& label,
-                        const std::wstring& value, bool grayed = false, bool newCard = false) {
+                        const std::wstring& value, bool grayed = false, bool newCard = false, int group = 0,
+                        const std::wstring& sublabel = L"") {
         panel::Row r;
         r.kind = panel::RowKind::Choice;
         r.id = popupId;
         r.label = label;
+        r.sublabel = sublabel;
         r.value = value;
         r.grayed = grayed;
         r.newCard = newCard;
+        r.group = group;
         list.push_back(std::move(r));
     };
     auto addAction = [](std::vector<panel::Row>& list, UINT id, const std::wstring& label,
                         bool grayed = false, bool indented = false, bool newCard = false,
-                        const std::wstring& value = L"") {
+                        const std::wstring& value = L"", int group = 0) {
         panel::Row r;
         r.kind = panel::RowKind::Action;
         r.id = id;
@@ -1577,15 +1091,16 @@ void PanelBuild(panel::Model& out) {
         r.grayed = grayed;
         r.indented = indented;
         r.newCard = newCard;
+        r.group = group;
         list.push_back(std::move(r));
     };
 
-    // ---- Tab 1: Batteries ----
+    // ---- Tab 1: Batteries (group 0: Devices & Visibility, group 1: Alerts, group 2: Tracking & Polling) ----
     auto& bat = out.tabs[(int)panel::Tab::Batteries];
-    addHeader(bat, T(L"Devices"));
+    addHeader(bat, T(L"Devices"), 0);
     std::vector<TrayEntry*> all = OrderedEntries(false), shown = OrderedEntries(true);
     if (all.empty()) {
-        addAction(bat, 0, T(L"No devices with battery info found"), true, false, true);
+        addAction(bat, 0, T(L"No devices with battery info found"), true, false, true, L"", 0);
     } else {
         for (TrayEntry* e : all) {
             const std::wstring& k = e->st.key;
@@ -1595,6 +1110,7 @@ void PanelBuild(panel::Model& out) {
             panel::Row r;
             r.kind = panel::RowKind::DeviceCard;
             r.newCard = true;
+            r.group = 0;
             r.label = DisplayName(*e);
             r.sublabel = StatusText(*e) + L"  ·  " + T(e->st.via);
             r.glyph = widget::DeviceGlyph(e->st.kind, e->st.via == L"Bluetooth");
@@ -1612,45 +1128,62 @@ void PanelBuild(panel::Model& out) {
             r.id2 = base + DEV_MORE_POPUP;
             r.upId = base + DEV_LEFT;
             r.downId = base + DEV_RIGHT;
+            const bool offline = !e->st.connected;
+            r.batteryPct = offline ? -1 : (e->st.percent >= 0 ? e->st.percent : e->lastPct);
+            r.charging = !offline && !e->st.asleep && e->st.charging;
+            r.low = !offline && !r.charging && r.batteryPct >= 0 && r.batteryPct <= LOW_BATTERY;
             bat.push_back(std::move(r));
         }
     }
-    addAction(bat, ID_DASHBOARD, T(L"Device dashboard..."), false, false, true);
     if (!g_unsupported.empty()) {
         addChoice(bat, ID_POPUP_UNSUPPORTED,
                   TF(L"No battery info ({count})", { { L"count", std::to_wstring(g_unsupported.size()) } }),
-                  T(L"View"), false, true);
+                  T(L"View"), false, true, 0);
     }
-    addHeader(bat, T(L"Visibility"));
-    addToggle(bat, ID_DIM_SLEEPING, T(L"Dim sleeping devices"), g_dimSleeping, false, false, true);
-    addToggle(bat, ID_HIDE_LAST_KNOWN, T(L"Hide last known / asleep devices"), g_hideLastKnown);
-    addToggle(bat, ID_KEEP_MOUSE_LAST_KNOWN, T(L"Keep last known battery for mice"), g_keepMouseLastKnown,
-              !g_hideLastKnown);
-    addToggle(bat, ID_SHOW_DISCONNECTED, T(L"Show disconnected devices"), g_showDisconnectedDevices);
-    addToggle(bat, ID_TRAY_WHEN_EMPTY, T(L"Move to tray when no devices"), g_trayWhenEmpty, !g_wantWidget);
-
-    addHeader(bat, T(L"Battery alerts"));
-    addToggle(bat, ID_RECORD_HISTORY, T(L"Record battery history"), g_recordHistory, false, false, true);
-    addChoice(bat, ID_POPUP_CHARGE_LIMIT, T(L"Notify when charged to (saves the battery)"),
-              g_chargeLimit ? std::to_wstring(g_chargeLimit) + L"%" : std::wstring(T(L"Off")));
-    addChoice(bat, ID_POPUP_EVENING_REMINDER, T(L"Evening charge reminder"),
-              EveningReminderLabel(g_eveningReminderHour), !g_recordHistory);
-    addToggle(bat, ID_CHARGED_ALERT, T(L"Notify when fully charged"), g_chargedAlert);
-    addToggle(bat, ID_TIERED_ALERTS, T(L"Warn again at 10% and 5%"), g_tieredAlerts);
-    addToggle(bat, ID_SHORT_RUNTIME_ALERT, T(L"Warn when a battery won't last the day"), g_shortRuntimeAlert,
-              !g_recordHistory);
-    addChoice(bat, ID_POPUP_ALERT_SOUND, T(L"Alert sound"), T(AlertSoundLabelKey(g_alertSound)));
-    addChoice(bat, ID_POPUP_OSD_MODE, T(L"In-game alerts"), T(OsdModeLabelKey(g_osdMode)));
-    addChoice(bat, ID_POPUP_OSD_CORNER, T(L"In-game alert corner"), T(OsdCornerLabelKey(g_osdCorner)));
-    std::wstring trackVal = (g_trackSince || g_trackAwake || g_trackEmpty) ? T(L"On") : T(L"Off");
-    addChoice(bat, ID_POPUP_TRACKING, T(L"Battery tracking"), trackVal);
-    addChoice(bat, ID_POPUP_POLL_BATTERY, T(L"Check battery every"),
-              FormatDurationLabel((DWORD)(g_pollIntervalMs / 1000)));
     g_panelModel.ignored = ignore_devices::Parse(LoadIgnoreDevicesRaw());
+    if (g_panelModel.ignored.size() > 64) g_panelModel.ignored.resize(64);
     addChoice(bat, ID_POPUP_IGNORED, T(L"Ignored devices..."),
               g_panelModel.ignored.empty() ? std::wstring(T(L"None"))
                                            : std::to_wstring(g_panelModel.ignored.size()),
-              g_panelModel.ignored.empty(), true);
+              g_panelModel.ignored.empty(), true, 0);
+
+    addHeader(bat, T(L"Visibility"), 0);
+    addToggle(bat, ID_DIM_SLEEPING, T(L"Dim sleeping devices"), g_dimSleeping, false, false, true, 0);
+    addToggle(bat, ID_HIDE_LAST_KNOWN, T(L"Hide last known / asleep devices"), g_hideLastKnown, false, false, false, 0);
+    addToggle(bat, ID_KEEP_MOUSE_LAST_KNOWN, T(L"Keep last known battery for mice"), g_keepMouseLastKnown,
+              !g_hideLastKnown, false, false, 0);
+    addToggle(bat, ID_SHOW_DISCONNECTED, T(L"Show disconnected devices"), g_showDisconnectedDevices, false, false, false, 0);
+    addToggle(bat, ID_TRAY_WHEN_EMPTY, T(L"Move to tray when no devices"), g_trayWhenEmpty, !g_wantWidget, false, false, 0);
+
+    addHeader(bat, T(L"Battery alerts"), 1);
+    addChoice(bat, ID_POPUP_CHARGE_LIMIT, T(L"Notify when charged to (saves the battery)"),
+              g_chargeLimit ? std::to_wstring(g_chargeLimit) + L"%" : std::wstring(T(L"Off")),
+              false, true, 1);
+    addChoice(bat, ID_POPUP_EVENING_REMINDER, T(L"Evening charge reminder"),
+              EveningReminderLabel(g_eveningReminderHour), !g_recordHistory, false, 1,
+              !g_recordHistory ? T(L"Requires 'Record battery history' in Tracking & Polling") : L"");
+    addToggle(bat, ID_CHARGED_ALERT, T(L"Notify when fully charged"), g_chargedAlert, false, false, false, 1);
+    addToggle(bat, ID_TIERED_ALERTS, T(L"Warn again at 10% and 5%"), g_tieredAlerts, false, false, false, 1);
+    addToggle(bat, ID_SHORT_RUNTIME_ALERT, T(L"Warn when a battery won't last the day"), g_shortRuntimeAlert,
+              !g_recordHistory, false, false, 1,
+              !g_recordHistory ? T(L"Requires 'Record battery history' in Tracking & Polling") : L"");
+    addHeader(bat, T(L"Sound & In-Game"), 1);
+    addChoice(bat, ID_POPUP_ALERT_SOUND, T(L"Alert sound"), T(AlertSoundLabelKey(g_alertSound)), false, true, 1);
+    addChoice(bat, ID_POPUP_QUIET_HOURS, T(L"Quiet hours"), QuietHoursLabel(g_quietHours), false, false, 1,
+              T(L"Silence alert sounds and desktop notifications while active"));
+    addChoice(bat, ID_POPUP_OSD_MODE, T(L"In-game alerts"), T(OsdModeLabelKey(g_osdMode)), false, false, 1);
+    addChoice(bat, ID_POPUP_OSD_CORNER, T(L"In-game alert corner"), T(OsdCornerLabelKey(g_osdCorner)), false, false, 1);
+    addAction(bat, ID_TEST_ALERT, T(L"Test in-game alert & sound"), false, false, false, T(L"Preview"), 1);
+
+    addHeader(bat, T(L"History & Tracking"), 2);
+    addToggle(bat, ID_RECORD_HISTORY, T(L"Record battery history"), g_recordHistory, false, false, true, 2);
+    std::wstring trackVal = (g_trackSince || g_trackAwake || g_trackEmpty) ? T(L"On") : T(L"Off");
+    addChoice(bat, ID_POPUP_TRACKING, T(L"Battery tracking"), trackVal, false, false, 2);
+    addHeader(bat, T(L"Polling"), 2);
+    addChoice(bat, ID_POPUP_POLL_BATTERY, T(L"Check battery every"),
+              FormatDurationLabel((DWORD)(g_pollIntervalMs / 1000)), false, true, 2);
+    addToggle(bat, ID_POLL_LESS_FULLSCREEN, T(L"Poll less during full-screen games"),
+              g_pollLessFullscreen.load(), false, false, false, 2);
 
     // ---- Tab 2: System ----
     auto& sys = out.tabs[(int)panel::Tab::System];
@@ -1778,22 +1311,13 @@ void PanelBuild(panel::Model& out) {
                              : L"...");
             hdr.dim = !g_showNetSpeed;
             sys.push_back(std::move(hdr));
-            auto st = netmon::GetSpeedTest();
-            std::wstring speedVal;
-            bool running = st.state == netmon::TestState::Running;
-            if (running) speedVal = T(L"Testing...");
-            else if (st.state == netmon::TestState::Done)
-                speedVal = L"\u2193 " + netmon::FormatMbps(st.downMbps) + L" · \u2191 " + netmon::FormatMbps(st.upMbps);
-            else if (st.state == netmon::TestState::Failed) speedVal = T(L"Failed");
-            else speedVal = T(L"Start");
-            addAction(sys, ID_RUN_SPEED_TEST, T(L"Run speed test"), running, true, false, speedVal);
         } else if (item == 6) {
             hdr.glyph = 0xEBA0;
             if (g_customIcons) hdr.vectorIcon = vector_icons::VectorIcon::LaptopBattery;
             hdr.label = T(L"Laptop battery");
             hdr.hasSwitch = false;
             if (g_laptopBat.present) {
-                std::wstring state = g_laptopBat.charging ? T(L"Charging ⚡")
+                std::wstring state = g_laptopBat.charging ? T(L"Charging")
                                    : g_laptopBat.acOnline ? T(L"Plugged in")
                                                           : T(L"On battery");
                 if (!g_laptopBat.charging && g_laptopBat.remainingMinutes > 0)
@@ -1813,7 +1337,6 @@ void PanelBuild(panel::Model& out) {
             addToggle(sys, ID_SHOW_LAPTOP_BAT_W, T(L"Show battery power (watts)"), g_showLaptopBatW, false, true);
         }
     }
-    addAction(sys, ID_SYSTEM_DASHBOARD, T(L"System vitals dashboard..."), false, false, true);
     addHeader(sys, T(L"Options"));
     addChoice(sys, ID_POPUP_TEMP_COLORS, T(L"Temperature colours"), TempPresetLabel(g_tempPreset), false, true);
     addChoice(sys, ID_POPUP_TEMP_ALERT, T(L"High temperature alert"), TempAlertLabel());
@@ -1821,6 +1344,10 @@ void PanelBuild(panel::Model& out) {
 
     // ---- Tab 3: Appearance ----
     auto& app = out.tabs[(int)panel::Tab::Appearance];
+    addHeader(app, T(L"Control Center"));
+    addChoice(app, ID_POPUP_UI_THEME, T(L"Window theme"), CurrentUiThemeLabel(g_uiTheme), false, true);
+    addHeader(app, T(L"Quick presets"));
+    addChoice(app, ID_POPUP_TASKBAR_PRESET, T(L"Taskbar preset"), CurrentTaskbarPresetLabel(), false, true);
     addHeader(app, T(L"Display mode"));
     {
         panel::Row seg;
@@ -1835,6 +1362,8 @@ void PanelBuild(panel::Model& out) {
     }
     if (g_myFinder || FindWindowW(L"MyFinderApp", nullptr))
         addToggle(app, ID_MODE_MYFINDER, T(L"Show on MyDockFinder (experimental)"), g_wantWidget && g_myFinder);
+    addToggle(app, ID_TRAY_DEVICE_ICONS, T(L"Tray icons show the device type"), g_trayDeviceIcons, g_wantWidget);
+
     addHeader(app, T(L"Position on the taskbar"));
     addChoice(app, ID_POPUP_BAT_POS, T(L"Battery strip position"),
               StripPlaceLabel(g_farLeft, g_beforeApps), !g_wantWidget || g_myFinder, true);
@@ -1843,7 +1372,7 @@ void PanelBuild(panel::Model& out) {
     addChoice(app, ID_POPUP_STRIP_ORDER, T(L"Strip order"),
               g_vitalsFirst ? T(L"System first") : T(L"Batteries first"),
               !g_wantWidget || SplitStrips() || !AnyReading());
-    addChoice(app, ID_POPUP_TASKBAR_POS, T(L"Position on the taskbar"), CurrentOffsetLabel(), !g_wantWidget);
+    addChoice(app, ID_POPUP_TASKBAR_POS, T(L"Distance from notification area"), CurrentOffsetLabel(), !g_wantWidget);
     addToggle(app, ID_MAKE_ROOM, T(L"Make room for other taskbar widgets"), g_makeRoom, !g_wantWidget);
     if (widget::Vertical())
         addChoice(app, ID_POPUP_VERTICAL_POS, T(L"Position on a vertical taskbar"), CurrentVerticalLabel(),
@@ -1852,7 +1381,7 @@ void PanelBuild(panel::Model& out) {
         addChoice(app, ID_POPUP_MONITORS, T(L"Show the widget on"), CurrentMonitorLabel(g_panelModel.monitors),
                   !g_wantWidget);
 
-    addHeader(app, T(L"Style"));
+    addHeader(app, T(L"Layout & Icons"));
     addToggle(app, ID_CUSTOM_ICONS, T(L"Custom crisp vector icons"), g_customIcons, !g_wantWidget, false, true);
     addToggle(app, ID_TWO_ROWS, T(L"Compact 2-row layout"), g_twoRows, !g_wantWidget);
     addToggle(app, ID_STACKED, T(L"Icons above percentages (narrower)"), g_stacked, !g_wantWidget || g_twoRows);
@@ -1862,94 +1391,502 @@ void PanelBuild(panel::Model& out) {
     addToggle(app, ID_ANIMATE_CHARGING, T(L"Animate charging devices"), g_animateCharging, !g_wantWidget);
     addToggle(app, ID_CONNECTION_ICONS, T(L"Mark devices on a 2.4 GHz receiver"), g_connectionIcons, !g_wantWidget);
     addToggle(app, ID_RUNTIME_WIDGET, T(L"Show estimated time instead of % (when available)"),
-              g_runtimeWidget, !g_wantWidget || !g_recordHistory);
-    addToggle(app, ID_TRAY_DEVICE_ICONS, T(L"Tray icons show the device type"), g_trayDeviceIcons, g_wantWidget);
-    addToggle(app, ID_HOVER_CARD, T(L"Show a card when the mouse rests on a device"), g_hoverCard, !g_wantWidget);
-    addToggle(app, ID_HOVER_CHART, T(L"Show live charts in the card"), g_hoverChart, !g_wantWidget || !g_hoverCard);
+              g_runtimeWidget, !g_wantWidget || !g_recordHistory, false, false, 0,
+              !g_recordHistory ? T(L"Requires 'Record battery history' in Settings -> Tracking & Polling") : L"");
+
+    addHeader(app, T(L"Colors"));
+    addToggle(app, ID_BRAND_COLORS, T(L"Brand colors (Razer green, Logitech blue, ...)"), g_brandColors, false, false, true);
+    addToggle(app, ID_SYSTEM_COLORS, T(L"System colors (CPU blue, RAM purple, GPU green, ...)"), g_systemColors);
     addToggle(app, ID_WIDGET_BACKGROUND, T(L"Background behind taskbar text (for transparent taskbars)"),
               g_widgetBackground, !g_wantWidget);
-    addToggle(app, ID_BRAND_COLORS, T(L"Brand colors (Razer green, Logitech blue, ...)"), g_brandColors);
-    addToggle(app, ID_SYSTEM_COLORS, T(L"System colors (CPU blue, RAM purple, GPU green, ...)"), g_systemColors);
+
+    addHeader(app, T(L"Hover card"));
+    addToggle(app, ID_HOVER_CARD, T(L"Show a card when the mouse rests on a device"), g_hoverCard, !g_wantWidget, false, true);
+    addToggle(app, ID_HOVER_CHART, T(L"Show live charts in the card"), g_hoverChart, !g_wantWidget || !g_hoverCard);
 
     // ---- Tab 4: General ----
     auto& gen = out.tabs[(int)panel::Tab::General];
-    addHeader(gen, T(L"General"));
+    addHeader(gen, T(L"Startup & Language"));
     addChoice(gen, ID_POPUP_LANG, T(L"Language"), CurrentLanguageLabel(g_panelModel.languages), false, true);
     addToggle(gen, ID_AUTOSTART, T(L"Start with Windows"), AutostartEnabled());
-    addToggle(gen, ID_POLL_LESS_FULLSCREEN, T(L"Poll less during full-screen games"), g_pollLessFullscreen.load());
-    addToggle(gen, ID_LOCAL_API_PIPE, T(L"Local JSON pipe (\\\\.\\pipe\\TaskbarVitals)"), g_localApiPipe);
+
+    addHeader(gen, T(L"Advanced & Backup"));
+    addToggle(gen, ID_LOCAL_API_PIPE, T(L"Local JSON pipe (\\\\.\\pipe\\TaskbarVitals)"), g_localApiPipe, false, false, true);
+    addAction(gen, ID_EXPORT_SETTINGS, T(L"Export settings..."));
+    addAction(gen, ID_IMPORT_SETTINGS, T(L"Import settings..."));
+    addAction(gen, ID_RESET_SETTINGS, T(L"Reset settings to defaults..."));
+
+    addHeader(gen, T(L"Updates & Support"));
     addToggle(gen, ID_AUTO_UPDATE, T(L"Automatically check for updates"), updates::AutomaticEnabled(),
-              !updates::Supported());
-    addAction(gen, ID_UPDATE, updates::MenuLabel(), updates::Busy(), false, true);
+              !updates::Supported(), false, true);
+    addAction(gen, ID_UPDATE, updates::MenuLabel(), updates::Busy());
     addAction(gen, ID_REPORT, T(L"Request support for a device..."));
     addAction(gen, ID_SUPPORT, T(L"Support the project..."));
-    addAction(gen, ID_EXPORT_SETTINGS, T(L"Export settings..."), false, false, true);
-    addAction(gen, ID_IMPORT_SETTINGS, T(L"Import settings..."));
 
     // ---- Footer ----
     out.footer.push_back({ T(L"Refresh now"), 0xE72C, ID_REFRESH });
     out.footer.push_back({ T(L"Exit"), 0xE711, ID_EXIT });
 }
 
-UINT PanelPopup(UINT id, HWND owner, POINT screenPt) {
-    ApplyMenuTheme(g_lightTaskbar);
-    MenuIcons icons(g_lightTaskbar);
-    HMENU sub = nullptr;
-    if (id >= ID_DEVICE_FIRST && id < ID_DEVICE_FIRST + g_panelModel.keys.size() * DEV_STRIDE) {
-        size_t idx = (id - ID_DEVICE_FIRST) / DEV_STRIDE;
+constexpr UINT kSubDevAlertsBit = 0x80000000u;
+constexpr UINT kInputTagRename = 1;
+constexpr UINT kInputTagOffset = 2;
+
+bool PanelBuildSubpage(UINT popupId, panel::SubpageModel& out) {
+    out = panel::SubpageModel{};
+    if (!popupId) return false;
+
+    auto addOpt = [&](panel::OptionKind kind, const std::wstring& label, UINT cmd, bool checked = false,
+                      bool grayed = false, bool destructive = false, const std::wstring& sub = L"",
+                      wchar_t glyph = 0, UINT subPopupId = 0) {
+        panel::OptionItem it;
+        it.kind = kind;
+        it.label = label;
+        it.sublabel = sub;
+        it.glyph = glyph;
+        it.checked = checked;
+        it.grayed = grayed;
+        it.destructive = destructive;
+        it.cmd = cmd;
+        it.subPopupId = subPopupId;
+        out.items.push_back(std::move(it));
+    };
+
+    const bool wantDevAlerts = (popupId & kSubDevAlertsBit) != 0;
+    const UINT rawId = popupId & ~kSubDevAlertsBit;
+
+    if (rawId >= ID_DEVICE_FIRST && rawId < ID_DEVICE_FIRST + g_panelModel.keys.size() * DEV_STRIDE) {
+        const UINT rel = rawId - ID_DEVICE_FIRST;
+        if ((rel % DEV_STRIDE) != DEV_MORE_POPUP) return false;
+        const size_t idx = rel / DEV_STRIDE;
+        if (idx >= g_panelModel.keys.size()) return false;
         const std::wstring& key = g_panelModel.keys[idx];
         auto it = g_entries.find(key);
-        if (it != g_entries.end()) {
-            sub = BuildDeviceSubmenu(it->second, ID_DEVICE_FIRST + (UINT)idx * DEV_STRIDE, false, false, &icons, false);
+        if (it == g_entries.end()) return false;
+        const TrayEntry& e = it->second;
+        const UINT base = ID_DEVICE_FIRST + static_cast<UINT>(idx) * DEV_STRIDE;
+        const int selectedThreshold = alerts::OverrideFor(g_alertOverrides, key);
+
+        if (wantDevAlerts) {
+            out.title = T(L"Battery alerts");
+            out.subtitle = DisplayName(e);
+            addOpt(panel::OptionKind::Radio, T(L"Use default (15%)"), base + DEV_ALERT_DEFAULT,
+                   selectedThreshold == alerts::kUseDefault);
+            addOpt(panel::OptionKind::Radio, T(L"Disable notifications"), base + DEV_ALERT_OFF,
+                   selectedThreshold == alerts::kDisabled);
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            for (int i = 0; i < alerts::kThresholdCount; ++i) {
+                const int level = alerts::kThresholds[i];
+                addOpt(panel::OptionKind::Radio, std::to_wstring(level) + L"%",
+                       base + DEV_ALERT_FIRST + static_cast<UINT>(i), selectedThreshold == level);
+            }
+            return true;
         }
-    } else {
-        switch (id) {
-            case ID_POPUP_CHARGE_LIMIT:     sub = BuildChargeLimitMenu(); break;
-            case ID_POPUP_EVENING_REMINDER: sub = BuildEveningReminderMenu(); break;
-            case ID_POPUP_ALERT_SOUND:      sub = BuildAlertSoundMenu(); break;
-            case ID_POPUP_OSD_MODE:         sub = BuildOsdModeMenu(); break;
-            case ID_POPUP_OSD_CORNER:       sub = BuildOsdCornerMenu(); break;
-            case ID_POPUP_TRACKING:         sub = BuildTrackingMenu(); break;
-            case ID_POPUP_UNSUPPORTED:      sub = BuildUnsupportedMenu(); break;
-            case ID_POPUP_POLL_BATTERY:     sub = BuildPollBatteryMenu(); break;
-            case ID_POPUP_IGNORED:          sub = BuildIgnoredMenu(g_panelModel.ignored); break;
-            case ID_POPUP_TEMP_COLORS:      sub = BuildTempPresetMenu(); break;
-            case ID_POPUP_TEMP_ALERT:       sub = BuildTempAlertMenu(); break;
-            case ID_POPUP_POLL_SYSTEM:      sub = BuildPollSystemMenu(); break;
-            case ID_POPUP_BAT_POS:          sub = BuildStripPlaceMenu(ID_BAT_LEFT, ID_BAT_BEFORE, ID_BAT_CLOCK, g_farLeft, g_beforeApps, g_wantWidget && !g_myFinder); break;
-            case ID_POPUP_VIT_POS:          sub = BuildStripPlaceMenu(ID_VIT_LEFT, ID_VIT_BEFORE, ID_VIT_CLOCK, g_vitalsFarLeft, g_vitalsBeforeApps, g_wantWidget && AnyReading() && !g_myFinder); break;
-            case ID_POPUP_STRIP_ORDER:      sub = BuildStripOrderMenu(); break;
-            case ID_POPUP_TASKBAR_POS:      sub = BuildTaskbarOffsetMenu(false); break;
-            case ID_POPUP_VERTICAL_POS:     sub = BuildVerticalPlaceMenu(); break;
-            case ID_POPUP_MONITORS:         sub = BuildMonitorMenu(g_panelModel.monitors); break;
-            case ID_POPUP_LANG:             sub = BuildLanguageMenu(g_panelModel.languages); break;
+
+        out.title = DisplayName(e);
+        out.subtitle = StatusText(e);
+        out.input.present = true;
+        out.input.label = T(L"Device display name:");
+        out.input.initial = DisplayName(e);
+        out.input.submitLabel = T(L"Save");
+        out.input.resetLabel = T(L"Reset to original name");
+        out.input.resetCmd = base + DEV_RESET_NAME;
+        out.input.resetEnabled = (g_aliases.count(key) != 0);
+        out.input.maxChars = static_cast<int>(aliases::kMaxNameLength);
+        out.input.submitTag = kInputTagRename;
+
+        if (!e.st.via.empty()) {
+            addOpt(panel::OptionKind::Info, TF(L"Connection: {connection}", { { L"connection", T(e.st.via) } }), 0);
         }
+        std::wstring alertSub = T(L"Use default (15%)");
+        if (selectedThreshold == alerts::kDisabled) alertSub = T(L"Disable notifications");
+        else if (selectedThreshold > 0) alertSub = std::to_wstring(selectedThreshold) + L"%";
+        addOpt(panel::OptionKind::Action, T(L"Battery alerts"), 0, false, false, false, alertSub, 0xEA8F,
+               rawId | kSubDevAlertsBit);
+        addOpt(panel::OptionKind::Action, T(L"Open device details & history"), base + DEV_DASHBOARD, false, false,
+               false, L"", 0xE81C);
+        addOpt(panel::OptionKind::Separator, L"", 0);
+        addOpt(panel::OptionKind::Action, T(L"Ignore this device..."), base + DEV_IGNORE, false,
+               !(e.st.vid && e.st.pid), true, L"", 0xE711);
+        return true;
     }
-    if (!sub) return 0;
-    UINT cmd = TrackPopupMenuEx(sub, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_TOPALIGN |
-                                    (i18n::Rtl() ? TPM_LEFTALIGN | TPM_LAYOUTRTL : TPM_RIGHTALIGN),
-                                screenPt.x, screenPt.y, owner, nullptr);
-    DestroyMenu(sub);
-    memory_trim::Soon();
-    return cmd;
+
+    if (wantDevAlerts) return false;
+
+    switch (rawId) {
+        case ID_POPUP_CHARGE_LIMIT:
+            out.title = T(L"Notify when charged to (saves the battery)");
+            addOpt(panel::OptionKind::Radio, T(L"Off"), ID_LIMIT_OFF, g_chargeLimit == 0);
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            for (UINT i = 0; i < static_cast<UINT>(alerts::kChargeLimitCount); ++i) {
+                addOpt(panel::OptionKind::Radio, std::to_wstring(alerts::kChargeLimits[i]) + L"%",
+                       ID_LIMIT_FIRST + i, g_chargeLimit == alerts::kChargeLimits[i]);
+            }
+            return true;
+
+        case ID_POPUP_EVENING_REMINDER:
+            out.title = T(L"Evening charge reminder");
+            addOpt(panel::OptionKind::Radio, T(L"Off"), ID_EVENING_REMINDER_OFF, g_eveningReminderHour == 0);
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            for (UINT i = 0; i < static_cast<UINT>(evening_reminder::kHourCount); ++i) {
+                const int h = evening_reminder::kHours[i];
+                addOpt(panel::OptionKind::Radio, EveningReminderLabel(h), ID_EVENING_REMINDER_FIRST + i,
+                       g_eveningReminderHour == h);
+            }
+            return true;
+
+        case ID_POPUP_ALERT_SOUND: {
+            out.title = T(L"Alert sound");
+            const alerts::AlertSound modes[] = { alerts::AlertSound::Off, alerts::AlertSound::SystemDefault };
+            for (UINT i = 0; i < ARRAYSIZE(modes); ++i) {
+                addOpt(panel::OptionKind::Radio, T(AlertSoundLabelKey(modes[i])), ID_ALERT_SOUND_FIRST + i,
+                       g_alertSound == modes[i]);
+            }
+            return true;
+        }
+
+        case ID_POPUP_OSD_MODE:
+            out.title = T(L"In-game alerts");
+            for (UINT i = 0; i < ARRAYSIZE(kOsdMenuModes); ++i) {
+                addOpt(panel::OptionKind::Radio, T(OsdModeLabelKey(kOsdMenuModes[i])), ID_OSD_MODE_FIRST + i,
+                       g_osdMode == kOsdMenuModes[i]);
+            }
+            return true;
+
+        case ID_POPUP_OSD_CORNER: {
+            out.title = T(L"In-game alert corner");
+            const osd_policy::OsdCorner corners[] = {
+                osd_policy::OsdCorner::TopRight, osd_policy::OsdCorner::TopLeft,
+                osd_policy::OsdCorner::BottomRight, osd_policy::OsdCorner::BottomLeft,
+            };
+            for (UINT i = 0; i < ARRAYSIZE(corners); ++i) {
+                addOpt(panel::OptionKind::Radio, T(OsdCornerLabelKey(corners[i])), ID_OSD_CORNER_FIRST + i,
+                       g_osdCorner == corners[i]);
+            }
+            return true;
+        }
+
+        case ID_POPUP_TRACKING:
+            out.title = T(L"Battery tracking");
+            addOpt(panel::OptionKind::Toggle, T(L"Time since charge"), ID_TRACK_SINCE, g_trackSince);
+            addOpt(panel::OptionKind::Toggle, T(L"Awake time (rough)"), ID_TRACK_AWAKE, g_trackAwake);
+            addOpt(panel::OptionKind::Toggle, T(L"Estimated time to empty"), ID_TRACK_EMPTY, g_trackEmpty,
+                   !g_recordHistory);
+            return true;
+
+        case ID_POPUP_UNSUPPORTED:
+            out.title = TF(L"No battery info ({count})", { { L"count", std::to_wstring(g_unsupported.size()) } });
+            for (const auto& n : g_unsupported) addOpt(panel::OptionKind::Info, n, 0);
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            addOpt(panel::OptionKind::Action, T(L"Request support for a device..."), ID_REPORT, false, false, false, L"", 0xE897);
+            return true;
+
+        case ID_POPUP_POLL_BATTERY:
+            out.title = T(L"Check battery every");
+            for (UINT i = 0; i < ARRAYSIZE(POLL_SECONDS); ++i) {
+                const DWORD s = POLL_SECONDS[i];
+                addOpt(panel::OptionKind::Radio, FormatDurationLabel(s), ID_POLL_FIRST + i,
+                       s * 1000 == g_pollIntervalMs);
+            }
+            return true;
+
+        case ID_POPUP_IGNORED:
+            out.title = T(L"Ignored devices...");
+            g_panelModel.ignored = ignore_devices::Parse(LoadIgnoreDevicesRaw());
+            if (g_panelModel.ignored.size() > 64) g_panelModel.ignored.resize(64);
+            if (g_panelModel.ignored.empty()) {
+                addOpt(panel::OptionKind::Info, T(L"None"), 0);
+            } else {
+                for (size_t i = 0; i < g_panelModel.ignored.size(); ++i) {
+                    const std::wstring id = ignore_devices::FormatPair(g_panelModel.ignored[i].vid, g_panelModel.ignored[i].pid);
+                    addOpt(panel::OptionKind::Action, TF(L"Unignore {id}", { { L"id", id } }),
+                           ID_UNIGNORE_FIRST + static_cast<UINT>(i));
+                }
+            }
+            return true;
+
+        case ID_POPUP_TEMP_COLORS:
+            out.title = T(L"Temperature colours");
+            for (UINT i = 0; i < ARRAYSIZE(TEMP_PRESETS); ++i) {
+                addOpt(panel::OptionKind::Radio, TempPresetLabel(TEMP_PRESETS[i]), ID_TEMP_PRESET_FIRST + i,
+                       g_tempPreset == TEMP_PRESETS[i]);
+            }
+            return true;
+
+        case ID_POPUP_TEMP_ALERT:
+            out.title = T(L"High temperature alert");
+            addOpt(panel::OptionKind::Radio, T(L"Off"), ID_TEMP_ALERT_OFF, g_tempAlertC == 0);
+            addOpt(panel::OptionKind::Radio, TempAlertMatchLabel(), ID_TEMP_ALERT_MATCH,
+                   g_tempAlertC == sysmon::kTempAlertMatchPreset);
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            for (UINT i = 0; i < ARRAYSIZE(sysmon::kTempAlertOptions); ++i) {
+                addOpt(panel::OptionKind::Radio, std::to_wstring(sysmon::kTempAlertOptions[i]) + L" °C",
+                       ID_TEMP_ALERT_FIRST + i, g_tempAlertC == sysmon::kTempAlertOptions[i]);
+            }
+            return true;
+
+        case ID_POPUP_POLL_SYSTEM:
+            out.title = T(L"Check system every");
+            for (UINT i = 0; i < ARRAYSIZE(SYS_POLL_SECONDS); ++i) {
+                const DWORD s = SYS_POLL_SECONDS[i];
+                addOpt(panel::OptionKind::Radio, FormatDurationLabel(s), ID_SYS_POLL_FIRST + i,
+                       s == g_sysPollSeconds);
+            }
+            return true;
+
+        case ID_POPUP_BAT_POS: {
+            out.title = T(L"Battery strip position");
+            const bool en = g_wantWidget && !g_myFinder;
+            addOpt(panel::OptionKind::Radio, T(L"Left end of the taskbar"), ID_BAT_LEFT, g_farLeft, !en);
+            addOpt(panel::OptionKind::Radio, T(L"Just before the taskbar apps"), ID_BAT_BEFORE,
+                   !g_farLeft && g_beforeApps, !en);
+            addOpt(panel::OptionKind::Radio, T(L"Next to the clock"), ID_BAT_CLOCK,
+                   !g_farLeft && !g_beforeApps, !en);
+            return true;
+        }
+
+        case ID_POPUP_VIT_POS: {
+            out.title = T(L"System strip position");
+            const bool en = g_wantWidget && AnyReading() && !g_myFinder;
+            addOpt(panel::OptionKind::Radio, T(L"Left end of the taskbar"), ID_VIT_LEFT, g_vitalsFarLeft, !en);
+            addOpt(panel::OptionKind::Radio, T(L"Just before the taskbar apps"), ID_VIT_BEFORE,
+                   !g_vitalsFarLeft && g_vitalsBeforeApps, !en);
+            addOpt(panel::OptionKind::Radio, T(L"Next to the clock"), ID_VIT_CLOCK,
+                   !g_vitalsFarLeft && !g_vitalsBeforeApps, !en);
+            return true;
+        }
+
+        case ID_POPUP_STRIP_ORDER: {
+            out.title = T(L"Strip order");
+            const bool en = g_wantWidget && !SplitStrips() && AnyReading();
+            addOpt(panel::OptionKind::Radio, T(L"Batteries first"), ID_BATTERIES_FIRST, !g_vitalsFirst, !en);
+            addOpt(panel::OptionKind::Radio, T(L"System first"), ID_VITALS_FIRST, g_vitalsFirst, !en);
+            return true;
+        }
+
+        case ID_POPUP_TASKBAR_POS: {
+            out.title = T(L"Distance from notification area");
+            const int current = LoadTaskbarOffset();
+            if (g_wantWidget) {
+                out.input.present = true;
+                out.input.label = T(L"Custom offset (px)");
+                out.input.initial = std::to_wstring(current);
+                out.input.submitLabel = T(L"Apply");
+                out.input.maxChars = 6;
+                out.input.submitTag = kInputTagOffset;
+            }
+            for (UINT i = 0; i < ARRAYSIZE(POSITION_OFFSETS); ++i) {
+                const int px = POSITION_OFFSETS[i];
+                const std::wstring label = px
+                    ? TF(L"{px} px from the notification area", { { L"px", std::to_wstring(px) } })
+                    : T(L"Next to the notification area");
+                addOpt(panel::OptionKind::Radio, label, ID_POSITION_FIRST + i, px == current, !g_wantWidget);
+            }
+            return true;
+        }
+
+        case ID_POPUP_VERTICAL_POS:
+            out.title = T(L"Position on a vertical taskbar");
+            addOpt(panel::OptionKind::Radio, T(L"Automatic (keeps clear of app icons)"), ID_PLACE_AUTO,
+                   g_verticalPlace == widget::VerticalPlace::Auto);
+            addOpt(panel::OptionKind::Radio, T(L"Top of the taskbar"), ID_PLACE_TOP,
+                   g_verticalPlace == widget::VerticalPlace::Top);
+            addOpt(panel::OptionKind::Radio, T(L"Above the notification area"), ID_PLACE_TRAY,
+                   g_verticalPlace == widget::VerticalPlace::AboveTray);
+            addOpt(panel::OptionKind::Radio, T(L"Bottom of the taskbar (moves the taskbar icons up, Windows 11)"),
+                   ID_PLACE_BOTTOM, g_verticalPlace == widget::VerticalPlace::Bottom);
+            return true;
+
+        case ID_POPUP_MONITORS: {
+            out.title = T(L"Show the widget on");
+            g_panelModel.monitors = widget::OtherMonitors();
+            if (g_panelModel.monitors.size() > 31) g_panelModel.monitors.resize(31);
+            const bool en = g_wantWidget;
+            bool found = (g_widgetMonitor == L"all" || g_widgetMonitor == L"main");
+            std::vector<std::wstring> ids;
+            for (const auto& mo : g_panelModel.monitors) ids.push_back(mo.id);
+            const int chosen = found ? -1 : widget::FindMonitor(ids, g_widgetMonitor);
+            addOpt(panel::OptionKind::Radio, T(L"All monitors"), ID_MONITOR_ALL, g_widgetMonitor == L"all", !en);
+            addOpt(panel::OptionKind::Radio, T(L"Main monitor only"), ID_MONITOR_MAIN, g_widgetMonitor == L"main", !en);
+            for (UINT i = 0; i < g_panelModel.monitors.size(); ++i) {
+                if (static_cast<int>(i) == chosen) found = true;
+                addOpt(panel::OptionKind::Radio,
+                       TF(L"{monitor} only", { { L"monitor", g_panelModel.monitors[i].label } }),
+                       ID_MONITOR_FIRST + i, static_cast<int>(i) == chosen, !en);
+            }
+            if (!found) {
+                addOpt(panel::OptionKind::Radio, T(L"Chosen monitor (not connected, shown on main)"), 0, true, true);
+            }
+            return true;
+        }
+
+        case ID_POPUP_LANG:
+            out.title = T(L"Language");
+            i18n::Init();
+            g_panelModel.languages = i18n::Available();
+            if (g_panelModel.languages.size() > 64) g_panelModel.languages.resize(64);
+            addOpt(panel::OptionKind::Radio, T(L"Automatic (Windows language)"), ID_LANG_AUTO, i18n::Choice().empty());
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            for (UINT i = 0; i < g_panelModel.languages.size(); ++i) {
+                const bool sel = !i18n::Choice().empty() &&
+                                 _wcsicmp(g_panelModel.languages[i].code.c_str(), i18n::Choice().c_str()) == 0;
+                addOpt(panel::OptionKind::Radio, g_panelModel.languages[i].name, ID_LANG_FIRST + i, sel);
+            }
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            addOpt(panel::OptionKind::Action, T(L"Add your own language..."), ID_LANG_ADD, false, false, false, L"",
+                   0xE774);
+            return true;
+
+        case ID_POPUP_UI_THEME:
+            out.title = T(L"Window theme");
+            addOpt(panel::OptionKind::Radio, T(L"Glass Dark"), ID_UI_THEME_GLASS_DARK,
+                   g_uiTheme == fluent::ThemePreset::GlassDark, false, false, T(L"Deep obsidian frosted glass"));
+            addOpt(panel::OptionKind::Radio, T(L"Fluent Acrylic (Dark)"), ID_UI_THEME_FLUENT_DARK,
+                   g_uiTheme == fluent::ThemePreset::FluentDark, false, false,
+                   T(L"Classic neutral Windows 11 translucent dark"));
+            addOpt(panel::OptionKind::Radio, T(L"Fluent Acrylic (Light)"), ID_UI_THEME_FLUENT_LIGHT,
+                   g_uiTheme == fluent::ThemePreset::FluentLight, false, false,
+                   T(L"Classic neutral Windows 11 translucent light"));
+            addOpt(panel::OptionKind::Radio, T(L"Fluent Acrylic (System)"), ID_UI_THEME_FLUENT_SYSTEM,
+                   g_uiTheme == fluent::ThemePreset::FluentSystem, false, false,
+                   T(L"Follows Windows dark or light mode"));
+            return true;
+
+        case ID_POPUP_TASKBAR_PRESET: {
+            out.title = T(L"Taskbar preset");
+            const int cur = ActiveTaskbarPreset();
+            addOpt(panel::OptionKind::Radio, T(L"Minimal"), ID_PRESET_MINIMAL, cur == 0, false, false,
+                   T(L"Battery icons only, clean single-row strip"));
+            addOpt(panel::OptionKind::Radio, T(L"Compact"), ID_PRESET_COMPACT, cur == 1, false, false,
+                   T(L"2-row layout with CPU, RAM, and colors"));
+            addOpt(panel::OptionKind::Radio, T(L"Gamer"), ID_PRESET_GAMER, cur == 2, false, false,
+                   T(L"2-row layout with CPU, RAM, GPU, temps, and in-game alerts"));
+            return true;
+        }
+
+        case ID_POPUP_QUIET_HOURS:
+            out.title = T(L"Quiet hours");
+            out.subtitle = T(L"Silence alert sounds and desktop notifications while active");
+            addOpt(panel::OptionKind::Radio, T(L"Off"), ID_QUIET_HOURS_OFF,
+                   g_quietHours == quiet_hours::Mode::Off);
+            addOpt(panel::OptionKind::Separator, L"", 0);
+            addOpt(panel::OptionKind::Radio, L"22:00 \u2013 08:00", ID_QUIET_HOURS_22_08,
+                   g_quietHours == quiet_hours::Mode::Night22To08);
+            addOpt(panel::OptionKind::Radio, L"23:00 \u2013 07:00", ID_QUIET_HOURS_23_07,
+                   g_quietHours == quiet_hours::Mode::Night23To07);
+            addOpt(panel::OptionKind::Radio, L"00:00 \u2013 08:00", ID_QUIET_HOURS_00_08,
+                   g_quietHours == quiet_hours::Mode::Night00To08);
+            addOpt(panel::OptionKind::Radio, T(L"During full-screen apps"), ID_QUIET_HOURS_FULLSCREEN,
+                   g_quietHours == quiet_hours::Mode::FullscreenOnly);
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+bool PanelSubmitInput(UINT popupId, UINT submitTag, const std::wstring& value, std::wstring& errorOut) {
+    errorOut.clear();
+    if (submitTag == kInputTagRename) {
+        if (popupId < ID_DEVICE_FIRST || popupId >= ID_DEVICE_FIRST + g_panelModel.keys.size() * DEV_STRIDE)
+            return false;
+        const UINT rel = popupId - ID_DEVICE_FIRST;
+        if ((rel % DEV_STRIDE) != DEV_MORE_POPUP) return false;
+        const size_t idx = rel / DEV_STRIDE;
+        if (idx >= g_panelModel.keys.size()) return false;
+        const std::wstring key = g_panelModel.keys[idx];
+        auto it = g_entries.find(key);
+        if (it == g_entries.end()) return false;
+        const std::wstring chosen = aliases::Trim(value);
+        if (!aliases::ValidName(chosen)) {
+            errorOut = T(L"Enter a name (1-64 characters).");
+            return false;
+        }
+        const std::wstring originalName = it->second.st.name;
+        if (chosen == originalName) g_aliases.erase(key);
+        else if (g_aliases.count(key) || g_aliases.size() < aliases::kMaxAliases) g_aliases[key] = chosen;
+        else {
+            errorOut = T(L"Enter a name (1-64 characters).");
+            return false;
+        }
+        SaveAliases();
+        it = g_entries.find(key);
+        if (it != g_entries.end()) ApplyEntry(it->second);
+        UpdateWidget();
+        if (dashboard::IsOpen()) PushDashboardDevices();
+        dashboard::RefreshSettings();
+        return true;
+    }
+    if (submitTag == kInputTagOffset) {
+        int px = 0;
+        if (!ParseOffsetText(value, px)) {
+            errorOut = TF(L"Enter a whole number from {min} to {max}.",
+                          { { L"min", std::to_wstring(kMinTaskbarOffset) },
+                            { L"max", std::to_wstring(kMaxTaskbarOffset) } });
+            return false;
+        }
+        SetTaskbarOffset(px);
+        dashboard::RefreshSettings();
+        return true;
+    }
+    return false;
 }
 
 void PanelRun(UINT cmd) { RunCommand(cmd, g_panelModel); }
 
 bool PanelLight() { return g_lightTaskbar; }
 
-// Left or right click on the strip or the tray icon: the settings panel; with Shift held, the full menu.
-void OpenSettings() {
-    if (GetKeyState(VK_SHIFT) < 0) {
-        ShowMenu();
-        return;
-    }
-    panel::Host host;
-    host.build = PanelBuild;
-    host.run = PanelRun;
-    host.popup = PanelPopup;
+fluent::ThemePreset PanelUiTheme() { return g_uiTheme; }
+
+void HubBuildPreview(dashboard::PreviewState& out) { out = BuildPreviewState(); }
+
+void HubRefreshNow() {
+    SetEvent(g_refreshEvt);
+    TickSystemReadings(true);
+    PushDashboardDevices();
+    dashboard::UpdateVitals(BuildDashboardVitals());
+}
+
+void OpenControlCenter(int tab) {
+    quick_menu::Close();
+    dashboard::Show(g_hwnd, tab);
+    PushDashboardDevices();
+    TickSystemReadings(true);
+    dashboard::UpdateVitals(BuildDashboardVitals());
+}
+
+void OpenQuickMenu() {
+    POINT pt{};
+    GetCursorPos(&pt);
+    const auto st = netmon::GetSpeedTest();
+    const bool running = (st.state == netmon::TestState::Running);
+    std::vector<quick_menu::Item> items;
+    items.push_back({ T(L"Open Control Center"), L"", 0xE8A7, vector_icons::VectorIcon::None, ID_DASHBOARD, false, false, false });
+    items.push_back({ L"", L"", 0, vector_icons::VectorIcon::None, 0, true, false, false });
+    items.push_back({ T(L"Refresh now"), L"", 0xE72C, vector_icons::VectorIcon::None, ID_REFRESH, false, false, false });
+    items.push_back({ T(L"Run speed test"), running ? T(L"Testing...") : L"", 0xEC4A, vector_icons::VectorIcon::None,
+                      ID_RUN_SPEED_TEST, false, running, false });
+    items.push_back({ L"", L"", 0, vector_icons::VectorIcon::None, 0, true, false, false });
+    items.push_back({ T(L"Exit"), L"", 0xE711, vector_icons::VectorIcon::None, ID_EXIT, false, false, true });
+    quick_menu::Show(g_inst, pt, g_lightTaskbar, items, PanelRun, g_uiTheme);
+}
+
+void ShowMenu() { OpenQuickMenu(); }
+
+void OpenSettings() { OpenControlCenter(-1); }
+
+void InitHubHost() {
+    dashboard::HubHost host;
+    host.buildSettings = PanelBuild;
+    host.buildSubpage = PanelBuildSubpage;
+    host.runCommand = PanelRun;
+    host.submitInput = PanelSubmitInput;
+    host.buildPreview = HubBuildPreview;
+    host.speedTest = StartNetSpeedTest;
+    host.refreshNow = HubRefreshNow;
     host.light = PanelLight;
-    panel::Show(g_inst, host);
+    host.uiTheme = PanelUiTheme;
+    dashboard::SetHost(host);
 }
 
 }  // namespace app

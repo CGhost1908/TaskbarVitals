@@ -389,10 +389,13 @@ bool IsForegroundFullscreen(HMONITOR* outGameMon) {
 void Show(HINSTANCE inst, wchar_t glyph, const std::wstring& deviceName, int percent,
           osd_policy::OsdMode mode, osd_policy::OsdCorner corner,
           refresh_policy::UserNotificationState qunsState, bool light,
-          COLORREF accentColor, bool hasAccent) {
+          COLORREF accentColor, bool hasAccent, int uiThemePreset) {
     HMONITOR mon = nullptr;
     const RECT area = SelectTargetMonitorAndArea(mode, qunsState, mon);
     if (!EnsureWindow(inst, area, mon)) return;
+
+    const bool cardLight = (uiThemePreset == 2) || (uiThemePreset == 3 && light);
+    const bool glassDark = (!cardLight && uiThemePreset == 0);
 
     const UINT rawDpi = GetDpiForWindow(g_hwnd);
     const int dpi = rawDpi ? static_cast<int>(rawDpi) : 96;
@@ -403,10 +406,10 @@ void Show(HINSTANCE inst, wchar_t glyph, const std::wstring& deviceName, int per
     HFONT pctFont = MakeFont(px(14), FW_BOLD, L"Segoe UI Variable Text", L"Segoe UI", px(13));
 
     const wchar_t iconChar = glyph ? glyph : 0xE772;
-    const Mask iconMask = RenderMask(std::wstring(1, iconChar), iconFont, light);
-    const Mask nameMask = RenderMask(deviceName, nameFont, light, px(220));
+    const Mask iconMask = RenderMask(std::wstring(1, iconChar), iconFont, cardLight);
+    const Mask nameMask = RenderMask(deviceName, nameFont, cardLight, px(220));
     const int clampedPct = std::clamp(percent, 0, 100);
-    const Mask pctMask = RenderMask(std::to_wstring(clampedPct) + L"%", pctFont, light);
+    const Mask pctMask = RenderMask(std::to_wstring(clampedPct) + L"%", pctFont, cardLight);
 
     if (iconFont) DeleteObject(iconFont);
     if (nameFont) DeleteObject(nameFont);
@@ -423,15 +426,18 @@ void Show(HINSTANCE inst, wchar_t glyph, const std::wstring& deviceName, int per
     const int radius = px(10);
     const int border = std::max(1, px(1));
 
-    const Rgb fill = light ? Rgb{ 246, 246, 246 } : Rgb{ 32, 32, 32 };
-    const Rgb borderCol = light ? Rgb{ 205, 205, 205 } : Rgb{ 72, 72, 72 };
-    const Rgb fg = light ? Rgb{ 26, 26, 26 } : Rgb{ 255, 255, 255 };
-    const Rgb red = light ? Rgb{ 196, 30, 40 } : Rgb{ 255, 90, 90 };
+    const Rgb fill = cardLight ? Rgb{ 246, 246, 246 } : glassDark ? Rgb{ 16, 20, 30 } : Rgb{ 32, 32, 32 };
+    const Rgb borderCol = cardLight ? Rgb{ 205, 205, 205 } : glassDark ? Rgb{ 68, 76, 96 } : Rgb{ 72, 72, 72 };
+    const Rgb fg = cardLight ? Rgb{ 26, 26, 26 } : glassDark ? Rgb{ 245, 247, 252 } : Rgb{ 243, 243, 243 };
+    const Rgb red = cardLight ? Rgb{ 196, 43, 28 } : glassDark ? Rgb{ 251, 113, 133 } : Rgb{ 255, 107, 114 };
     const Rgb glyphCol =
         hasAccent ? Rgb{ GetRValue(accentColor), GetGValue(accentColor), GetBValue(accentColor) } : fg;
 
     Canvas cv(W, H);
     PaintRoundedCard(cv, radius, border, fill, borderCol);
+    if (glassDark && W > radius * 2) {
+        for (int x = radius; x < W - radius; ++x) cv.Blend(x, border, Rgb{ 255, 255, 255 }, 36);
+    }
 
     int x = padX;
     if (iconMask.w > 0) {

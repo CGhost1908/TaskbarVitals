@@ -5,7 +5,9 @@
 #include <string>
 
 #include "alert_rules.h"
+#include "fluent_ui.h"
 #include "osd_policy.h"
+#include "quiet_hours.h"
 #include "settings_port.h"
 #include "sysmon.h"
 #include "widget.h"
@@ -86,17 +88,22 @@ osd_policy::OsdCorner LoadOsdCorner();
 void SaveOsdCorner(osd_policy::OsdCorner corner);
 alerts::AlertSound LoadAlertSound();
 void SaveAlertSound(alerts::AlertSound mode);
+quiet_hours::Mode LoadQuietHours();
+void SaveQuietHours(quiet_hours::Mode mode);
 int LoadEveningReminderHour();
 void SaveEveningReminderHour(int hour);
 int LoadEveningReminderLastCycle();
 void SaveEveningReminderLastCycle(int cycleDate);
 void SavePollLessFullscreen(bool on);
 void SaveLocalApiPipe(bool on);
+fluent::ThemePreset LoadUiTheme();
+void SaveUiTheme(fluent::ThemePreset preset);
 bool AutostartEnabled();
 void SetAutostart(bool on);
 int LoadChargeLimit();
 settings_port::SettingsSnapshot BuildCurrentSettingsSnapshot();
 void ApplyImportedSettings(const settings_port::ParsedSettings& parsed);
+void ResetSettingsToDefaults();
 void ExportSettings();
 void ImportSettings();
 
