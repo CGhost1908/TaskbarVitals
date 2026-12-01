@@ -1,11 +1,11 @@
 {
-    "version":  "2.1.2",
+    "version":  "2.1.3",
     "description":  "Show wireless peripheral batteries and live CPU, GPU, RAM, laptop battery, and network metrics on the Windows taskbar.",
     "homepage":  "https://github.com/symNistaken/TaskbarVitals",
     "license":  "GPL-3.0-or-later",
     "architecture":  {
                          "64bit":  {
-                                       "url":  "https://github.com/symNistaken/TaskbarVitals/releases/download/v2.1.2/TaskbarVitals-2.1.2-portable.zip",
+                                       "url":  "https://github.com/symNistaken/TaskbarVitals/releases/download/v2.1.3/TaskbarVitals-2.1.3-portable.zip",
                                        "hash":  "1e79bb2cb8fbfce3d38980e8b200896d5d47f05a9af12abf02a6fca5f337a62e"
                                    }
                      },
