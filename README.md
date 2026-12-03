@@ -53,6 +53,7 @@
 
 - **Battery levels on the taskbar** for wireless mice, headsets, keyboards, controllers, AirPods and more across 85 brand and protocol families.
 - **CPU, GPU, RAM, VRAM, SSD and network** readings next to them, turned on individually.
+- **Clean RAM** in one click from the quick menu or the Control Center, clearing the same Windows memory lists as Mem Reduct.
 - **Hover any item** for a 3-minute live sparkline, a 24-hour discharge curve and a remaining-runtime forecast.
 - **One Control Center window** in Glass Dark or Fluent Acrylic for live charts, 365-day wear stats, quiet hours and one-click taskbar presets.
 - **Free, open source, no ads, no account, no telemetry.** One native C++17 binary around 3 MB.
@@ -151,7 +152,7 @@ System vitals sample every **2 seconds** (configurable under **System Vitals →
 | Metric | Measured Values | Underlying Telemetry Path |
 |---|---|---|
 | **CPU** | Load `%`, package `°C`, package `W` | `GetSystemTimes` + Windows Energy Meter RAPL counters; optional package temp via isolated `TaskbarVitalsTemp.exe` helper using **PawnIO** (`IntelMSR` on Intel, SHA-256 verified `AMDFamily17` SMN on AMD Ryzen `17h–1Ah`, read-only). |
-| **RAM** | Physical memory `%` and `Used / Total GB` | Direct `GlobalMemoryStatusEx` query with virtually zero overhead. |
+| **RAM + Clean RAM** | Physical memory `%` and `Used / Total GB`, plus a one-click memory cleanup | Direct `GlobalMemoryStatusEx` query with virtually zero overhead. **Clean RAM** (quick menu &amp; Control Center RAM card) clears process working sets, the system file cache, the low-priority standby list and the registry cache, and combines memory lists, through the same `NtSetSystemInformation` calls as Mem Reduct; the standby and modified lists are opt-in because they can freeze the PC for up to a minute. These calls need administrator rights, so each click shows one UAC prompt and runs a short elevated `TaskbarVitals.exe --purge-ram`; the app itself keeps running without administrator rights. |
 | **GPU &amp; Clocks** | Engine `%`, `°C`, board `W`, **Core &amp; VRAM clocks (`MHz`)** | Auto-picks discrete/highest-VRAM adapter via DXGI, PDH `GPU Engine`, WDDM `D3DKMTQueryAdapterInfo`, NVIDIA **NVML** (`nvml.dll`), AMD **ADLX** (`amdadlx64.dll`), and Intel **IGCL** (`ControlLib.dll`). |
 | **GPU Memory (VRAM)** | Dedicated VRAM `%` and `Used / Total GB` | PDH `GPU Adapter Memory` + DXGI adapter budget queries; independent toggle and strip ordering. |
 | **Storage (NVMe / SSD)** | Drive `°C`, busy `%`, `R/W MB/s`, free/total capacity | Zero-admin `IOCTL_STORAGE_QUERY_PROPERTY` temperature (`≥65 °C` amber / `≥75 °C` red), PDH `% Disk Time` &amp; throughput counters, and `GetDiskFreeSpaceExW`. |
