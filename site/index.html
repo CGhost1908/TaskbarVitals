@@ -320,7 +320,7 @@
         <div class="telemetry-grid">
           <div class="tele-card">
             <h3>CPU &amp; RAM</h3>
-            <p><code>GetSystemTimes</code> load, RAPL watts, and PawnIO read-only Intel MSR / AMD Ryzen <code>17h–1Ah</code> SMN temperature, plus <code>GlobalMemoryStatusEx</code> RAM GB.</p>
+            <p><code>GetSystemTimes</code> load, RAPL watts, and PawnIO read-only Intel MSR / AMD Ryzen <code>17h–1Ah</code> SMN temperature, plus <code>GlobalMemoryStatusEx</code> RAM GB. One-click <strong>Clean RAM</strong> clears the same Windows memory lists as Mem Reduct.</p>
           </div>
           <div class="tele-card">
             <h3>GPU, Clocks &amp; VRAM</h3>
@@ -361,7 +361,7 @@
             </button>
             <button id="hub-tab-vitals" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="vitals">
               <strong>System Vitals</strong>
-              <span>Real-time graphs for CPU, RAM, GPU clocks, VRAM, NVMe storage °C, Network speed test, and Laptop battery.</span>
+              <span>Real-time graphs for CPU, RAM, GPU clocks, VRAM, NVMe storage °C, Network speed test, and Laptop battery, plus one-click Clean RAM.</span>
             </button>
             <button id="hub-tab-appearance" class="hub-btn" type="button" role="tab" aria-selected="false" aria-controls="hub-panel" tabindex="-1" data-hub="appearance">
               <strong>Appearance &amp; Quick Presets</strong>
@@ -500,7 +500,7 @@
               </li>
               <li>
                 <strong>Isolated PawnIO temperature helper</strong>
-                <span>The taskbar app runs unprivileged. Only when CPU temperature is enabled does <code>TaskbarVitalsTemp.exe</code> read Intel MSRs or SHA-256 verified AMD SMN registers via PawnIO.</span>
+                <span>The taskbar app runs unprivileged. Only when CPU temperature is enabled does <code>TaskbarVitalsTemp.exe</code> read Intel MSRs or SHA-256 verified AMD SMN registers via PawnIO. <strong>Clean RAM</strong> asks for one UAC prompt per click and runs a short elevated <code>--purge-ram</code> process; the app itself stays unprivileged.</span>
               </li>
               <li>
                 <strong>SmartScreen vs ECDSA P-256 updates</strong>
