@@ -153,6 +153,7 @@ Wireless adapter = Adattatore wireless
 # Updates
 Automatically check for updates = Cerca automaticamente aggiornamenti
 Later = Più tardi
+Skip this version = Salta questa versione
 A new version is available = Una nuova versione è disponibile
 Available version: {version} = Versione disponibile: {version}
 Cancelling download... = Annullando il download...

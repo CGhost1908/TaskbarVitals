@@ -144,6 +144,7 @@ Check battery every = Vérifier la batterie toutes les
 {minutes} min = {minutes} min
 Automatically check for updates = Rechercher les mises à jour automatiquement
 Later = Plus tard
+Skip this version = Ignorer cette version
 A new version is available = Une nouvelle version est disponible
 Available version: {version} = Version disponible : {version}
 Cancelling download... = Annulation du téléchargement...

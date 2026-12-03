@@ -97,5 +97,10 @@ int main() {
     for (const auto* url : { L"http://github.com/a", L"https://github.com.evil/a", L"https://user@github.com/a",
                              L"https://github.com:443/a", L"https://github.com/a#x", L"https://github.com/a\r\nx" })
         assert(!AllowedDownloadUrl(url));
-    std::puts("Update core tests passed (versions, strict JSON, release and asset validation).");
+    assert(PromptAtLaunch("v2.1.3", "", false));
+    assert(PromptAtLaunch("v2.1.3", "v2.1.2", false));
+    assert(!PromptAtLaunch("v2.1.3", "v2.1.3", false));
+    assert(!PromptAtLaunch("v2.1.3", "", true));
+    assert(!PromptAtLaunch("", "", false));
+    std::puts("Update core tests passed (versions, strict JSON, release and asset validation, launch prompt).");
 }

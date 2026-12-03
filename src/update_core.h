@@ -30,6 +30,10 @@ enum class ReleaseResult { Invalid, NoUpdate, Available };
 ReleaseResult ParseRelease(const std::string& json, const Version& current, ReleaseInfo& out);
 bool ValidDigest(const std::string& digest, std::string& hex);
 bool AllowedDownloadUrl(const std::wstring& url);
+// The update window opens on its own once per app launch, for a release the user has not skipped.
+inline bool PromptAtLaunch(const std::string& available, const std::string& skipped, bool alreadyPrompted) {
+    return !alreadyPrompted && !available.empty() && available != skipped;
+}
 struct CheckSchedule {
     std::uint64_t lastAttempt = 0, nextAutomatic = 0, retryAfter = 0;
     bool Due(std::uint64_t now) const;

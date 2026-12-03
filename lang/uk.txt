@@ -157,6 +157,7 @@ Check battery every = Перевіряти заряд кожні
 {minutes} min = {minutes} хв
 Automatically check for updates = Автоматично перевіряти наявність оновлень
 Later = Пізніше
+Skip this version = Пропустити цю версію
 A new version is available = Доступна нова версія
 Available version: {version} = Доступна версія: {version}
 Cancelling download... = Скасування завантаження...

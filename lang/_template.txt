@@ -177,6 +177,7 @@ Wireless adapter =
 # Updates
 Automatically check for updates = 
 Later = 
+Skip this version = 
 A new version is available = 
 Available version: {version} = 
 Cancelling download... = 

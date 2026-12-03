@@ -145,6 +145,7 @@ Check battery every = Pil kontrol sıklığı
 {minutes} min = {minutes} dk
 Automatically check for updates = Güncellemeleri otomatik olarak denetle
 Later = Daha sonra
+Skip this version = Bu sürümü atla
 A new version is available = Yeni bir sürüm mevcut
 Available version: {version} = Kullanılabilir sürüm: {version}
 Cancelling download... = İndirme iptal ediliyor...

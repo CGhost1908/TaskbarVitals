@@ -29,7 +29,8 @@ struct Result {
 Operation operation = Operation::Idle;
 ReleaseInfo known;
 CheckSchedule schedule;
-bool automatic = true, manual = false, dialogOpen = false;
+bool automatic = true, manual = false, dialogOpen = false, promptedThisLaunch = false;
+std::string skipped;  // Release tag the user chose to skip; the launch window stays closed for it.
 ULONGLONG started = 0;
 std::thread worker;
 std::mutex resultMutex;
@@ -187,6 +188,12 @@ void SaveKnown() {
 
 void ShowAvailable(HWND owner);
 
+// Fullscreen games, presentations and Focus assist report something other than "accepts notifications".
+bool UserAvailable() {
+    QUERY_USER_NOTIFICATION_STATE state{};
+    return SUCCEEDED(SHQueryUserNotificationState(&state)) && state == QUNS_ACCEPTS_NOTIFICATIONS;
+}
+
 // Removes this app's download folders (`prefix` + 32 hex digits) in `root` that are over a day old.
 void CleanDownloadsIn(const std::wstring& root, const std::wstring& prefix) {
     if (root.empty()) return;
@@ -230,6 +237,10 @@ void Initialize() {
     RegGetValueW(HKEY_CURRENT_USER, Settings, L"AutoCheckUpdates", RRF_RT_REG_DWORD, nullptr, &enabled, &size);
     automatic = enabled != 0;
     if (!appversion::official) return;
+    wchar_t skippedTag[64]{};
+    size = sizeof(skippedTag);
+    if (RegGetValueW(HKEY_CURRENT_USER, Cache, L"SkippedVersion", RRF_RT_REG_SZ, nullptr, skippedTag, &size) == ERROR_SUCCESS)
+        for (wchar_t c : skippedTag) { if (!c || c > 127) break; skipped += (char)c; }
     schedule = { ReadTime(L"LastAttempt"), ReadTime(L"NextAutomatic"), ReadTime(L"RetryAfter") };
     wchar_t tag[64]{};
     size = sizeof(tag);
@@ -278,6 +289,11 @@ void Tick(HWND owner) {
     }
     if (appversion::official && automatic && operation == Operation::Idle && GetTickCount64() - started >= 30000 && schedule.Due(Now()))
         StartCheck(false);
+    // Once per launch, after the first check (if one was due) has finished.
+    if (AutomaticEnabled() && operation == Operation::Idle && GetTickCount64() - started >= 30000 &&
+        PromptAtLaunch(known.tag, skipped, promptedThisLaunch) && UserAvailable()) {
+        ShowAvailable(owner);
+    }
 }
 
 void Shutdown() {
@@ -549,29 +565,49 @@ void DownloadAndInstall(HWND owner) {
 
 void ShowAvailable(HWND owner) {
     if (Busy() || shuttingDown) return;
+    promptedThisLaunch = true;  // Seen this launch, from the menu or on its own.
     Installation installed = FindInstallation(ExecutablePath());
     std::wstring content = TF(L"Installed version: {version}", { { L"version", appversion::wide } }) + L"\n" +
                            TF(L"Available version: {version}", { { L"version", Widen(known.tag) } });
     if (!installed.valid)
         content += std::wstring(L"\n\n") + T(L"This is a portable or unregistered copy. Download the portable ZIP from the release page.");
+    // Installed copies: install / skip / later, release notes as a link. Portable copies download from the release page.
     TASKDIALOG_BUTTON buttons[3] = {
-        { 100, T(L"Download and install") }, { 101, T(L"Release notes") }, { IDCANCEL, T(L"Later") }
+        { installed.valid ? 100 : 101, installed.valid ? T(L"Download and install") : T(L"Release notes") },
+        { 102, T(L"Skip this version") }, { IDCANCEL, T(L"Later") }
     };
+    std::wstring page = Widen(known.page);
+    std::wstring footer = L"<a href=\"notes\">" + std::wstring(T(L"Release notes")) + L"</a>";
     TASKDIALOGCONFIG config{ sizeof(config) };
     config.hwndParent = DialogOwner(owner);
     config.pszWindowTitle = T(L"Taskbar Vitals update");
     config.pszMainInstruction = T(L"A new version is available");
     config.pszContent = content.c_str();
-    config.pButtons = installed.valid ? buttons : buttons + 1;
-    config.cButtons = installed.valid ? 3 : 2;
+    config.pButtons = buttons;
+    config.cButtons = 3;
     config.nDefaultButton = IDCANCEL;
+    if (installed.valid) {
+        config.dwFlags |= TDF_ENABLE_HYPERLINKS;
+        config.pszFooter = footer.c_str();
+        config.lpCallbackData = (LONG_PTR)&page;
+        config.pfCallback = [](HWND dialog, UINT message, WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
+            if (message == TDN_HYPERLINK_CLICKED)
+                ShellExecuteW(dialog, L"open", reinterpret_cast<std::wstring*>(data)->c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            return S_OK;
+        };
+    }
     int clicked = IDCANCEL;
     dialogOpen = true;
     HRESULT status = TaskDialogIndirect(&config, &clicked, nullptr, nullptr);
     dialogOpen = false;
     if (SUCCEEDED(status) && !shuttingDown) {
-        if (clicked == 101) ShellExecuteW(owner, L"open", Widen(known.page).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (clicked == 101) ShellExecuteW(owner, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         if (clicked == 100) DownloadAndInstall(owner);
+        if (clicked == 102) {
+            skipped = known.tag;
+            auto tag = Widen(skipped);
+            RegSetKeyValueW(HKEY_CURRENT_USER, Cache, L"SkippedVersion", REG_SZ, tag.c_str(), (DWORD)((tag.size() + 1) * sizeof(wchar_t)));
+        }
     }
 }
 }

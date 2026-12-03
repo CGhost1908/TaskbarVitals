@@ -152,6 +152,7 @@ Wireless adapter = Trådlös adapter
 # Updates
 Automatically check for updates = Sök efter uppdateringar automatiskt
 Later = Senare
+Skip this version = Hoppa över den här versionen
 A new version is available = En ny version är tillgänglig
 Available version: {version} = Tillgänglig version: {version}
 Cancelling download... = Avbryter nedladdningen...

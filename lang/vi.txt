@@ -157,6 +157,7 @@ Wireless adapter = Wireless adapter
 # Updates
 Automatically check for updates = Tự động kiểm tra bản cập nhật
 Later = Để sau
+Skip this version = Bỏ qua phiên bản này
 A new version is available = Đã có phiên bản mới
 Available version: {version} = Phiên bản mới: {version}
 Cancelling download... = Đang hủy tải xuống...

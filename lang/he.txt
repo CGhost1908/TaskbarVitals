@@ -145,6 +145,7 @@ Check battery every = בדוק סוללה כל
 {minutes} min = {minutes} דקות
 Automatically check for updates = בדוק עדכונים אוטומטית
 Later = מאוחר יותר
+Skip this version = דלג על גרסה זו
 A new version is available = גרסה חדשה זמינה
 Available version: {version} = גרסה זמינה: {version}
 Cancelling download... = מבטל הורדה...

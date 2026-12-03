@@ -154,6 +154,7 @@ Wireless adapter = آداپتور بی‌سیم
 # به‌روزرسانی‌ها
 Automatically check for updates = بررسی خودکار به‌روزرسانی‌ها
 Later = بعداً
+Skip this version = رد کردن این نسخه
 A new version is available = نسخه جدیدی منتشر شده است
 Available version: {version} = نسخه موجود: {version}
 Cancelling download... = در حال لغو دانلود...

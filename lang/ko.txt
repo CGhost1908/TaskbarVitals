@@ -157,6 +157,7 @@ Wireless adapter = 무선 어댑터
 # Updates
 Automatically check for updates = 자동으로 업데이트 확인
 Later = 나중에
+Skip this version = 이 버전 건너뛰기
 A new version is available = 새 버전이 있습니다
 Available version: {version} = 새 버전: {version}
 Cancelling download... = 다운로드 취소 중...

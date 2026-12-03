@@ -153,6 +153,7 @@ Wireless adapter = Vezeték nélküli adapter
 # Updates
 Automatically check for updates = Frissítések automatikus keresése
 Later = Később
+Skip this version = Verzió kihagyása
 A new version is available = Új verzió érhető el
 Available version: {version} = Elérhető verzió: {version}
 Cancelling download... = Letöltés megszakítása...

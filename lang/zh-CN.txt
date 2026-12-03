@@ -153,6 +153,7 @@ Wireless adapter = 无线适配器
 # Updates
 Automatically check for updates = 自动检查更新
 Later = 稍后
+Skip this version = 跳过此版本
 A new version is available = 有可用新版本
 Available version: {version} = 可用版本：{version}
 Cancelling download... = 正在取消下载...

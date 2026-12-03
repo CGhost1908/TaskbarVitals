@@ -145,6 +145,7 @@ Check battery every = فحص البطارية كل
 {minutes} min = {minutes} د
 Automatically check for updates = التحقق من التحديثات تلقائيًا
 Later = لاحقًا
+Skip this version = تخطي هذا الإصدار
 A new version is available = يتوفر إصدار جديد
 Available version: {version} = الإصدار المتاح: {version}
 Cancelling download... = جارٍ إلغاء التنزيل...

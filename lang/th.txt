@@ -153,6 +153,7 @@ Wireless adapter = อะแดปเตอร์ไร้สาย
 # Updates
 Automatically check for updates = ตรวจสอบการอัปเดตอัตโนมัติ
 Later = ไว้ภายหลัง
+Skip this version = ข้ามเวอร์ชันนี้
 A new version is available = มีเวอร์ชันใหม่พร้อมให้อัปเดต
 Available version: {version} = เวอร์ชันใหม่: {version}
 Cancelling download... = กำลังยกเลิกการดาวน์โหลด...

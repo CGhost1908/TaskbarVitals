@@ -144,6 +144,7 @@ Check battery every = バッテリー確認間隔
 {minutes} min = {minutes} 分
 Automatically check for updates = アップデートを自動的に確認
 Later = 後で
+Skip this version = このバージョンをスキップ
 A new version is available = 新しいバージョンが利用可能です
 Available version: {version} = 利用可能なバージョン: {version}
 Cancelling download... = ダウンロードをキャンセルしています...
