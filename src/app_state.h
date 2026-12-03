@@ -38,6 +38,7 @@ constexpr UINT WM_TRAY = WM_APP + 1;
 constexpr UINT WM_RESULTS = WM_APP + 2;
 constexpr UINT WM_WIDGET_CLICK = WM_APP + 3;
 constexpr UINT WM_DEVICE_EVENT = WM_APP + 4;  // lParam: ms to wait before polling
+constexpr UINT WM_RAM_CLEANED = WM_APP + 5;   // wParam: ram_purge::Outcome, lParam: freed MB
 constexpr UINT_PTR TIMER_DEBOUNCE = 1;
 constexpr UINT_PTR TIMER_WIDGET = 2;
 constexpr UINT_PTR TIMER_ALERT_ICON = 3;
@@ -157,6 +158,7 @@ extern bool g_showCpuW, g_showGpuW;
 extern bool g_showCpuTemp;
 extern bool g_showDiskTemp, g_showDiskUse;
 extern bool g_showNetSpeed;
+extern bool g_cleanRamHeavy;  // "Clean RAM" also clears the standby and modified lists
 extern bool g_hasLaptopBat;
 extern bool g_showLaptopBat, g_showLaptopBatW;
 extern cputemp::Reading g_cpuTemp;
@@ -238,5 +240,7 @@ void SyncVitalsStrip();
 dashboard::VitalsSnapshot BuildDashboardVitals();
 dashboard::PreviewState BuildPreviewState();
 void StartNetSpeedTest();
+void StartRamClean();
+void OnRamCleaned(WPARAM outcome, LPARAM freedMb);
 
 }  // namespace app

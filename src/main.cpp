@@ -60,6 +60,7 @@
 #include "gpumon.h"
 #include "laptopbat.h"
 #include "netmon.h"
+#include "ram_purge.h"
 #include "sysmon.h"
 #include "system_order.h"
 #include "vector_icons.h"
@@ -135,6 +136,7 @@ bool g_showCpuW = false, g_showGpuW = false;  // power draw in watts
 bool g_showCpuTemp = false;  // CPU temperature, from the elevated helper (src/cputemp.h)
 bool g_showDiskTemp = false, g_showDiskUse = false;  // SSD / HDD temperature & busy utilization
 bool g_showNetSpeed = false;  // live network throughput
+bool g_cleanRamHeavy = false;  // "Clean RAM" also clears the standby and modified lists
 bool g_hasLaptopBat = false;  // true when Windows reports an internal system battery
 bool g_showLaptopBat = false, g_showLaptopBatW = false;
 cputemp::Reading g_cpuTemp;
@@ -1453,6 +1455,7 @@ dashboard::VitalsSnapshot BuildDashboardVitals() {
     v.ramPct = g_sys.ram;
     v.ramUsedGb = g_sys.ramUsedGb;
     v.ramTotalGb = g_sys.ramTotalGb;
+    v.ramCleaning = ram_purge::Running();
 
     v.gpuAvailable = g_gpu.available;
     if (g_gpu.available) {
@@ -1534,6 +1537,26 @@ void StartNetSpeedTest() {
             dashboard::RefreshSettings();
         }
     }
+}
+
+// "Clean RAM": one UAC prompt, then an elevated copy of this exe clears the memory lists (src/ram_purge.h).
+void StartRamClean() {
+    if (!ram_purge::Start(g_hwnd, WM_RAM_CLEANED, ram_purge::AreasFor(g_cleanRamHeavy))) return;
+    if (dashboard::IsOpen()) dashboard::UpdateVitals(BuildDashboardVitals());
+}
+
+void OnRamCleaned(WPARAM outcome, LPARAM freedMb) {
+    const auto result = static_cast<ram_purge::Outcome>(outcome);
+    if (result == ram_purge::Outcome::Failed) {
+        ShowTextNotification(T(L"Could not clean RAM"), T(L"Windows did not allow clearing the memory lists."));
+    } else if (result != ram_purge::Outcome::Cancelled) {
+        std::wstring message = TF(L"{amount} freed", { { L"amount", ram_purge::FormatFreed(freedMb) } });
+        if (result == ram_purge::Outcome::Partial)
+            message += std::wstring(L"\n") + T(L"Some memory lists could not be cleared.");
+        ShowTextNotification(T(L"RAM cleaned"), message);
+    }
+    TickSystemReadings(true);
+    if (dashboard::IsOpen()) dashboard::UpdateVitals(BuildDashboardVitals());
 }
 
 void TickSystemReadings(bool now) {
@@ -1976,6 +1999,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_DEVICE_EVENT:
             RefreshSoon((UINT)lp);
             return 0;
+        case WM_RAM_CLEANED:
+            OnRamCleaned(wp, lp);
+            return 0;
         case WM_TIMER:
             if (wp == TIMER_DEBOUNCE) { KillTimer(h, TIMER_DEBOUNCE); SetEvent(g_refreshEvt); }
             if (wp == TIMER_RESUME) {
@@ -2203,6 +2229,8 @@ int EventsToConsole(const wchar_t* args) {
 using namespace app;
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
+    // The elevated "Clean RAM" run: before the single-instance mutex, which the tray instance holds.
+    if (cmdLine && wcsstr(cmdLine, L"--purge-ram")) return ram_purge::RunElevated(ram_purge::ParseAreas(cmdLine));
     if (cmdLine && wcsstr(cmdLine, L"--events")) return EventsToConsole(cmdLine);
     if (cmdLine && wcsstr(cmdLine, L"--json")) return ListJson();
     if (cmdLine && wcsstr(cmdLine, L"--help")) {
@@ -2340,6 +2368,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     g_showDiskTemp = LoadBoolSetting(L"ShowDiskTemp", false);
     g_showDiskUse = LoadBoolSetting(L"ShowDiskUse", false);
     g_showNetSpeed = LoadBoolSetting(L"ShowNetSpeed", false);
+    g_cleanRamHeavy = LoadBoolSetting(L"CleanRamHeavy", false);
     g_laptopBat = laptopbat::Sample();
     g_hasLaptopBat = g_laptopBat.present;
     g_showLaptopBat = LoadBoolSetting(L"ShowLaptopBat", false);

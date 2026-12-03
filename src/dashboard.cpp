@@ -47,6 +47,7 @@ enum class ZoneKind {
     ExportCsv,
     ClearHistory,
     SpeedTest,
+    CleanRam,
     SettingsUp,
     SettingsDown,
     SettingsMore,
@@ -1981,7 +1982,8 @@ int PaintSystemVitals(const RECT& area, const fluent::Theme& t) {
     auto drawVitalCard = [&](int idx, vector_icons::VectorIcon icon, const std::wstring& title,
                              const std::wstring& subtitle, const std::wstring& valueStr,
                              const std::wstring& detailStr, int barPct, fluent::Color acc,
-                             const std::vector<int>& hist, int maxVal, bool isNet = false) {
+                             const std::vector<int>& hist, int maxVal, ZoneKind action = ZoneKind::None,
+                             const std::wstring& actionLabel = L"", bool actionBusy = false) {
         const int col = idx % 2, row = idx / 2;
         const float cx = left + col * (cardW + gap);
         const float cy = y + row * (cardH + gap);
@@ -2004,13 +2006,12 @@ int PaintSystemVitals(const RECT& area, const fluent::Theme& t) {
                            fluent::FontRole::Title18, acc, fluent::Align::Right, true, false, false);
 
         float dy = card.top + SF(54);
-        if (isNet) {
+        if (action != ZoneKind::None) {
             const fluent::Rect btn{ iR - SF(134), dy - SF(2), iR, dy + SF(26) };
-            g_surface.DrawPillButton(btn, SF(6.0f),
-                                     g_vitals.netTesting ? T(L"Testing...") : T(L"Run speed test"),
-                                     0, !g_vitals.netTesting, IsZoneHovered(ZoneKind::SpeedTest), !g_vitals.netTesting, t,
-                                     IsZonePressed(ZoneKind::SpeedTest));
-            if (!g_vitals.netTesting) AddZone(btn, area, ZoneKind::SpeedTest);
+            g_surface.DrawPillButton(btn, SF(6.0f), actionLabel,
+                                     0, !actionBusy, IsZoneHovered(action), !actionBusy, t,
+                                     IsZonePressed(action));
+            if (!actionBusy) AddZone(btn, area, action);
             g_surface.DrawText(detailStr, { iL, dy, btn.left - SF(8), dy + SF(22) },
                                fluent::FontRole::Caption11, t.textSecondary, fluent::Align::Left, true, false, rtl);
             dy += SF(30);
@@ -2057,7 +2058,8 @@ int PaintSystemVitals(const RECT& area, const fluent::Theme& t) {
         if (g_vitals.ramTotalGb > 0.0) swprintf(gb, 64, L"%.1f / %.1f GB", g_vitals.ramUsedGb, g_vitals.ramTotalGb);
         const std::wstring val = g_vitals.ramPct >= 0 ? (std::to_wstring(g_vitals.ramPct) + L"%") : L"-";
         drawVitalCard(1, vector_icons::VectorIcon::Ram, T(L"RAM usage"), L"", val, gb[0] ? gb : L"-",
-                      g_vitals.ramPct, t.purple, g_vitals.ramHist, 100);
+                      g_vitals.ramPct, t.purple, g_vitals.ramHist, 100, ZoneKind::CleanRam,
+                      g_vitals.ramCleaning ? T(L"Cleaning...") : T(L"Clean RAM"), g_vitals.ramCleaning);
     }
 
     // 2: GPU & VRAM
@@ -2120,7 +2122,8 @@ int PaintSystemVitals(const RECT& area, const fluent::Theme& t) {
         int peak = 100;
         for (int v : g_vitals.netHist) peak = std::max(peak, v);
         drawVitalCard(4, vector_icons::VectorIcon::Network, T(L"Network"), L"", val, det,
-                      -1, t.blue, g_vitals.netHist, std::max(100, peak * 5 / 4), true);
+                      -1, t.blue, g_vitals.netHist, std::max(100, peak * 5 / 4), ZoneKind::SpeedTest,
+                      g_vitals.netTesting ? T(L"Testing...") : T(L"Run speed test"), g_vitals.netTesting);
     }
 
     // 5: Laptop Battery
@@ -2564,6 +2567,9 @@ void HandleZoneClick(int zi) {
                 if (g_host.speedTest) g_host.speedTest();
                 else if (g_speedTestHandler) g_speedTestHandler();
             }
+            break;
+        case ZoneKind::CleanRam:
+            if (!g_vitals.ramCleaning && g_host.cleanRam) g_host.cleanRam();
             break;
         case ZoneKind::SettingsUp:
         case ZoneKind::SettingsDown:

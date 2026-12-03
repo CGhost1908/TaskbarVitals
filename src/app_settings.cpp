@@ -431,6 +431,7 @@ const std::vector<BoolSettingBinding>& SettingsBoolBindings() {
         { &g_showLaptopBat, L"ShowLaptopBat", &settings_port::SettingsSnapshot::showLaptopBattery, &settings_port::SettingsPresence::showLaptopBattery },
         { &g_showLaptopBatW, L"ShowLaptopBatWatts", &settings_port::SettingsSnapshot::showLaptopBatWatts, &settings_port::SettingsPresence::showLaptopBatWatts },
         { &g_showNetSpeed, L"ShowNetSpeed", &settings_port::SettingsSnapshot::showNetwork, &settings_port::SettingsPresence::showNetwork },
+        { &g_cleanRamHeavy, L"CleanRamHeavy", &settings_port::SettingsSnapshot::cleanRamHeavy, &settings_port::SettingsPresence::cleanRamHeavy },
         { &g_brandColors, L"BrandColors", &settings_port::SettingsSnapshot::brandColors, &settings_port::SettingsPresence::brandColors },
         { &g_systemColors, L"SystemColors", &settings_port::SettingsSnapshot::systemColors, &settings_port::SettingsPresence::systemColors },
     };

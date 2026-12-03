@@ -30,6 +30,7 @@ struct VitalsSnapshot {
     int ramPct = -1;
     double ramUsedGb = 0.0;
     double ramTotalGb = 0.0;
+    bool ramCleaning = false;  // "Clean RAM" is waiting for UAC or running
 
     bool gpuAvailable = false;
     std::wstring gpuName;
@@ -93,6 +94,7 @@ struct HubHost {
     bool (*submitInput)(UINT popupId, UINT submitTag, const std::wstring& value, std::wstring& errorOut) = nullptr;
     void (*buildPreview)(PreviewState& out) = nullptr;
     void (*speedTest)() = nullptr;
+    void (*cleanRam)() = nullptr;
     void (*refreshNow)() = nullptr;
     bool (*light)() = nullptr;
     fluent::ThemePreset (*uiTheme)() = nullptr;

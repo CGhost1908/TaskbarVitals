@@ -61,6 +61,8 @@ test: test-update-core test-update-win test-update-signature
 	./build/diskmon_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/netmon_test.cpp -o build/netmon_test.exe
 	./build/netmon_test.exe
+	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/ram_purge_test.cpp -o build/ram_purge_test.exe
+	./build/ram_purge_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/laptopbat_test.cpp -o build/laptopbat_test.exe
 	./build/laptopbat_test.exe
 	$(CXX) -std=c++17 -O2 -Wall -Wextra tests/vector_icons_test.cpp -o build/vector_icons_test.exe

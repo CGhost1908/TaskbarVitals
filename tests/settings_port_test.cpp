@@ -91,7 +91,7 @@ void TestSettingsRoundTrip() {
     assert(ParseSettingsJson(json, parsed));
     assert(parsed.ignoredUnknown == 0);
     assert(parsed.rejectedFields == 0);
-    assert(parsed.acceptedCount == 69);
+    assert(parsed.acceptedCount == 70);
 
     const auto& v = parsed.values;
     assert(v.taskbarWidget == s.taskbarWidget);

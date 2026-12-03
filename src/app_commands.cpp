@@ -52,6 +52,7 @@
 #include "memory_trim.h"
 #include "panel.h"
 #include "quick_menu.h"
+#include "ram_purge.h"
 #include "report.h"
 #include "rename_dialog.h"
 #include "offset_dialog.h"
@@ -835,6 +836,11 @@ void RunCommand(UINT cmd, const MenuModel& model) {
         case ID_SHOW_LAPTOP_BAT: SetShowReading(g_showLaptopBat, L"ShowLaptopBat", !g_showLaptopBat); break;
         case ID_SHOW_LAPTOP_BAT_W: SetShowReading(g_showLaptopBatW, L"ShowLaptopBatWatts", !g_showLaptopBatW); break;
         case ID_RUN_SPEED_TEST: StartNetSpeedTest(); break;
+        case ID_CLEAN_RAM: StartRamClean(); break;
+        case ID_CLEAN_RAM_HEAVY:
+            g_cleanRamHeavy = !g_cleanRamHeavy;
+            SaveBoolSetting(L"CleanRamHeavy", g_cleanRamHeavy);
+            break;
         case ID_MODE_WIDGET:
         case ID_MODE_MYFINDER:
             if (g_myFinder != (cmd == ID_MODE_MYFINDER)) {
@@ -1241,6 +1247,8 @@ void PanelBuild(panel::Model& out) {
                       : (g_sys.ram >= 0 ? FormatGbPair(g_sys.ram, g_sys.ramUsedGb, g_sys.ramTotalGb) : L"...");
             hdr.dim = !g_showRam;
             sys.push_back(std::move(hdr));
+            addToggle(sys, ID_CLEAN_RAM_HEAVY, T(L"Clean RAM: also clear the standby and modified lists"),
+                      g_cleanRamHeavy, false, true, false, 0, T(L"Can freeze the PC for up to a minute"));
         } else if (item == 2) {
             hdr.glyph = 0xE7F4;
             if (g_customIcons) hdr.vectorIcon = vector_icons::VectorIcon::Gpu;
@@ -1866,6 +1874,9 @@ void OpenQuickMenu() {
     items.push_back({ T(L"Refresh now"), L"", 0xE72C, vector_icons::VectorIcon::None, ID_REFRESH, false, false, false });
     items.push_back({ T(L"Run speed test"), running ? T(L"Testing...") : L"", 0xEC4A, vector_icons::VectorIcon::None,
                       ID_RUN_SPEED_TEST, false, running, false });
+    const bool cleaning = ram_purge::Running();
+    items.push_back({ T(L"Clean RAM"), cleaning ? T(L"Cleaning...") : L"", 0xE964, vector_icons::VectorIcon::None,
+                      ID_CLEAN_RAM, false, cleaning, false });
     items.push_back({ L"", L"", 0, vector_icons::VectorIcon::None, 0, true, false, false });
     items.push_back({ T(L"Exit"), L"", 0xE711, vector_icons::VectorIcon::None, ID_EXIT, false, false, true });
     quick_menu::Show(g_inst, pt, g_lightTaskbar, items, PanelRun, g_uiTheme);
@@ -1883,6 +1894,7 @@ void InitHubHost() {
     host.submitInput = PanelSubmitInput;
     host.buildPreview = HubBuildPreview;
     host.speedTest = StartNetSpeedTest;
+    host.cleanRam = StartRamClean;
     host.refreshNow = HubRefreshNow;
     host.light = PanelLight;
     host.uiTheme = PanelUiTheme;

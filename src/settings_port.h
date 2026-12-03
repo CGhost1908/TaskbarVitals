@@ -84,6 +84,7 @@ struct SettingsSnapshot {
     bool showLaptopBattery = false;
     bool showLaptopBatWatts = false;
     bool showNetwork = false;
+    bool cleanRamHeavy = false;
     bool brandColors = false;
     bool systemColors = false;
     bool autoCheckUpdates = true;
@@ -160,6 +161,7 @@ struct SettingsPresence {
     bool showLaptopBattery = false;
     bool showLaptopBatWatts = false;
     bool showNetwork = false;
+    bool cleanRamHeavy = false;
     bool brandColors = false;
     bool systemColors = false;
     bool autoCheckUpdates = false;
@@ -206,8 +208,8 @@ struct BoolFieldDesc {
     bool SettingsPresence::* has;
 };
 
-inline const std::array<BoolFieldDesc, 48>& BoolFields() {
-    static const std::array<BoolFieldDesc, 48> kFields = {{
+inline const std::array<BoolFieldDesc, 49>& BoolFields() {
+    static const std::array<BoolFieldDesc, 49> kFields = {{
         { "TaskbarWidget", &SettingsSnapshot::taskbarWidget, &SettingsPresence::taskbarWidget },
         { "MyFinderWidget", &SettingsSnapshot::myFinderWidget, &SettingsPresence::myFinderWidget },
         { "HideLastKnownDevices", &SettingsSnapshot::hideLastKnownDevices, &SettingsPresence::hideLastKnownDevices },
@@ -251,6 +253,7 @@ inline const std::array<BoolFieldDesc, 48>& BoolFields() {
         { "ShowLaptopBattery", &SettingsSnapshot::showLaptopBattery, &SettingsPresence::showLaptopBattery },
         { "ShowLaptopBatWatts", &SettingsSnapshot::showLaptopBatWatts, &SettingsPresence::showLaptopBatWatts },
         { "ShowNetwork", &SettingsSnapshot::showNetwork, &SettingsPresence::showNetwork },
+        { "CleanRamHeavy", &SettingsSnapshot::cleanRamHeavy, &SettingsPresence::cleanRamHeavy },
         { "BrandColors", &SettingsSnapshot::brandColors, &SettingsPresence::brandColors },
         { "SystemColors", &SettingsSnapshot::systemColors, &SettingsPresence::systemColors },
         { "AutoCheckUpdates", &SettingsSnapshot::autoCheckUpdates, &SettingsPresence::autoCheckUpdates },
