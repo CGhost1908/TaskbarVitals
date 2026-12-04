@@ -26,7 +26,9 @@ constexpr BYTE kStateSleep = 26;
 
 // Silent: the query went out but no battery frame came back within the deadline. Some dongles stop
 // answering a while after the headset goes to sleep; without this the entry ran out of grace and
-// vanished after 30 minutes although the dongle was still plugged in.
+// vanished after 30 minutes although the dongle was still plugged in. A dongle that cannot be opened
+// or refuses the query counts as silent too: otherwise HeadsetControl's fallback took the id and
+// showed the headset as "Disconnected" (reported again on 2.1.2).
 enum class Reply { None, Silent, Off, Level };
 
 // One input report (r[0] = report ID) carrying the BLK battery frame, queried or pushed.
@@ -42,9 +44,9 @@ Reply ParseBattery(const std::vector<BYTE>& r, int& percent, bool& charging, boo
 
 Reply QueryBattery(const HidColl& c, int& percent, bool& charging, bool& full) {
     HidDev d;
-    if (!d.Open(c)) return Reply::None;
+    if (!d.Open(c)) return Reply::Silent;
     d.Flush();
-    if (!d.Write({kReportId, kReadBattery, 0x01})) return Reply::None;  // zero-padded to 64 bytes
+    if (!d.Write({kReportId, kReadBattery, 0x01})) return Reply::Silent;  // zero-padded to 64 bytes
 
     std::vector<BYTE> r;
     bool sawBatteryFrame = false;

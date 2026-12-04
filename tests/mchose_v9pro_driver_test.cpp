@@ -10,6 +10,7 @@ namespace {
 std::vector<std::vector<BYTE>> pending;
 int opens = 0;
 int writes = 0;
+bool failOpen = false, failWrite = false;
 
 HidColl Collection(USHORT page = 0xFF90, USHORT usage = 0x0001, USHORT outLen = 65, USHORT inLen = 65) {
     HidColl c;
@@ -47,6 +48,7 @@ PollContext Poll(std::vector<std::vector<BYTE>> replies, const HidColl& c = Coll
 // Stand-ins for the Win32 HID transport. The production driver is linked unchanged.
 bool HidDev::Open(const HidColl& c) {
     c_ = c;
+    if (failOpen) return false;
 #ifdef _WIN32
     h_ = reinterpret_cast<HANDLE>(1);
 #else
@@ -71,7 +73,7 @@ bool HidDev::Write(const std::vector<BYTE>& data, int) {
     assert(data.size() == expected.size());
     assert(std::equal(expected.begin(), expected.end(), data.begin()));
     ++writes;
-    return true;
+    return !failWrite;
 }
 int HidDev::Read(std::vector<BYTE>& out, int timeoutMs) {
     assert(timeoutMs > 0 && timeoutMs <= 1000);
@@ -126,6 +128,17 @@ int main() {
     // Only unrelated traffic before the deadline is still silence.
     ctx = Poll({ std::vector<BYTE>(64, 0) });
     assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == -1);
+
+    // The dongle cannot be opened or refuses the query (reported on 2.1.2): still listed as asleep and
+    // claimed, so HeadsetControl's fallback cannot show it as "Disconnected".
+    failOpen = true;
+    ctx = Poll({ Reply(40, 2) });
+    failOpen = false;
+    assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == -1 && ctx.IsClaimed(0x291D, 0x385D));
+    failWrite = true;
+    ctx = Poll({ Reply(40, 2) });
+    failWrite = false;
+    assert(ctx.out.size() == 1 && ctx.out[0].asleep && ctx.out[0].percent == -1 && ctx.IsClaimed(0x291D, 0x385D));
 
     // A different collection layout on the same id is not this protocol (e.g. the FF21 interface).
     ctx = Poll({ Reply(40, 2) }, Collection(0xFF21, 0x0001));
