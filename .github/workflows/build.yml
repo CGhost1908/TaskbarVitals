@@ -71,11 +71,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The release page shows docs/release-notes-<version>.md from the tagged commit. Checkout runs
+      # before the download because it cleans the workspace.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: docs
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: TaskbarVitals
           path: dist
+      - name: Pick release notes
+        id: notes
+        shell: bash
+        run: |
+          f="docs/release-notes-${GITHUB_REF_NAME#v}.md"
+          if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; else echo "::warning::$f not found; the release has no notes"; fi
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: dist/*
+          body_path: ${{ steps.notes.outputs.path }}
 

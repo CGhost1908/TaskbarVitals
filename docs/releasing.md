@@ -21,7 +21,8 @@ powershell -ExecutionPolicy Bypass -File scripts\new-release-key.ps1
 ## Every release
 
 1. Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`). CI builds the setup, the
-   portable zip and `SHA256SUMS.txt`, and publishes the release.
+   portable zip and `SHA256SUMS.txt`, and publishes the release. The release page text comes from
+   `docs/release-notes-1.2.3.md` in the tagged commit; without that file the release has no notes.
 2. Sign the checksum list:
 
    ```
