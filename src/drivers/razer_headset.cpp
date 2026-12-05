@@ -45,6 +45,8 @@
 // inside are the same as on 0550. Framing from github.com/KhromotozzDevOut/razer-barracuda-battery-tray and
 // issue #277.
 #include "drivers.h"
+#include "../audio_activity.h"
+#include "../refresh_policy.h"
 
 #include <algorithm>
 #include <iterator>
@@ -432,12 +434,42 @@ private:
     bool macronix_ = false;
 };
 
+// Every query goes over the air (remote mode) and keeps the headset from powering itself off, so it is
+// gated by refresh_policy::DecideHeadsetQuery: asked while sound plays through it or it charges.
+struct BarracudaState {
+    DeviceStatus last;
+    bool hasReading = false;
+    ULONGLONG lastQuery = 0;
+    ULONGLONG lastSound = 0;
+};
+std::map<USHORT, BarracudaState> g_barracuda;
+
 void PollBarracudaX(PollContext& ctx) {
     for (USHORT pid : { (USHORT)0x054E, (USHORT)0x0550, (USHORT)0x0552 }) {
         if (ctx.IsClaimed(0x1532, pid)) continue;
         const bool macronix = pid == 0x0552;
         const USHORT usage = macronix ? 0x0000 : 0x0001;
         auto colls = ctx.Find(0x1532, pid, [usage](const HidColl& c) { return c.page() == 0xFF00 && c.usage() == usage && c.outLen() >= 64 && c.inLen() >= 64; });
+        if (colls.empty()) continue;
+        BarracudaState& st = g_barracuda[pid];
+        const ULONGLONG now = GetTickCount64();
+        audio_activity::Sample();  // the worker also samples between polls
+        st.lastSound = audio_activity::LastHeard(L"Barracuda X");
+        const auto decision = refresh_policy::DecideHeadsetQuery(st.hasReading, st.last.charging, st.lastQuery,
+                                                                 st.lastSound, now);
+        if (decision == refresh_policy::HeadsetQuery::ReuseLast) {
+            ctx.Add(st.last, 0x1532, pid);
+            continue;
+        }
+        if (decision == refresh_policy::HeadsetQuery::ReportAsleep) {
+            DeviceStatus s = st.last;  // last level stays on screen; nothing is sent to the headset
+            s.percent = -1;
+            s.charging = false;
+            s.asleep = true;
+            ctx.Add(s, 0x1532, pid);
+            continue;
+        }
+        st.hasReading = false;
         for (const HidColl* c : colls) {
             BarracudaLink link;
             if (!link.Open(*c, macronix)) continue;
@@ -453,6 +485,7 @@ void PollBarracudaX(PollContext& ctx) {
             s.via = L"2.4 GHz receiver";
             s.percent = level;
             s.charging = cable == 1;
+            st = { s, true, now, st.lastSound };
             ctx.Add(s, 0x1532, pid);
             break;
         }

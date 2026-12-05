@@ -134,6 +134,10 @@ std::wstring Hex4(USHORT v) {
 }
 int Clamp100(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
 int MapTo100(int v, int lo, int hi) { return Clamp100((v - lo) * 100 / (hi - lo)); }
+namespace audio_activity {
+bool Sample() { return false; }
+unsigned long long LastHeard(const wchar_t*) { return 0; }
+}
 
 int main() {
     Reset(); ExpectStatus(72, true);

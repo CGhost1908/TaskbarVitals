@@ -74,6 +74,40 @@ inline unsigned long EffectivePollIntervalMs(unsigned long baseIntervalMs, bool 
     return baseIntervalMs;
 }
 
+// Away: no keyboard or mouse input for this long and no sound playing. A query can keep a wireless device
+// awake, so while nobody is at the PC the battery is checked rarely and devices get to power down.
+// A gamepad or a film does not count as input, so sound playing keeps the normal interval.
+constexpr unsigned long kAwayAfterMs = 10UL * 60 * 1000;
+constexpr unsigned long kAwayMinPollIntervalMs = 30UL * 60 * 1000;
+// The wait between polls is cut into slices: sound is sampled after each (so a headset in use between two
+// polls is noticed) and, while away, the first poll after the user returns is prompt.
+constexpr unsigned long kWaitSliceMs = 15UL * 1000;
+
+inline bool IsAway(unsigned long inputIdleMs, bool soundPlaying) {
+    return inputIdleMs >= kAwayAfterMs && !soundPlaying;
+}
+
+inline unsigned long AwayPollIntervalMs(unsigned long baseIntervalMs, bool away) {
+    return away ? std::max(baseIntervalMs, kAwayMinPollIntervalMs) : baseIntervalMs;
+}
+
+// Headsets whose battery query goes over the air to the headset: each query counts as use and restarts the
+// headset's power-off timer. They are asked only while they are in use (sound through their endpoint, or
+// charging) and at most every few minutes; otherwise the last reading is kept and the headset is shown asleep.
+constexpr unsigned long long kHeadsetMinQueryGapMs = 5ULL * 60 * 1000;
+constexpr unsigned long long kHeadsetInUseMs = 10ULL * 60 * 1000;
+
+enum class HeadsetQuery { Query, ReuseLast, ReportAsleep };
+
+// hasReading: a reading from an earlier query is kept. Ticks are GetTickCount64() values, 0 = never.
+inline HeadsetQuery DecideHeadsetQuery(bool hasReading, bool lastCharging, unsigned long long lastQueryTick,
+                                       unsigned long long lastSoundTick, unsigned long long now) {
+    if (!hasReading) return HeadsetQuery::Query;
+    if (now - lastQueryTick < kHeadsetMinQueryGapMs) return HeadsetQuery::ReuseLast;
+    if (lastCharging || (lastSoundTick && now - lastSoundTick < kHeadsetInUseMs)) return HeadsetQuery::Query;
+    return HeadsetQuery::ReportAsleep;
+}
+
 enum class Mode { Idle, Startup, Resume, Arrival };
 
 // Connected and awake, but no level yet (the link or the device's report is not ready).

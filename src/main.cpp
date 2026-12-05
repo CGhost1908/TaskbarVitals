@@ -48,6 +48,7 @@
 #include "reading_freshness.h"
 #include "status_json.h"
 #include "refresh_policy.h"
+#include "audio_activity.h"
 #include "settings_port.h"
 #include "memory_trim.h"
 #include "fluent_ui.h"
@@ -1865,6 +1866,12 @@ void TracePoll(const std::vector<DeviceStatus>& v) {
     fclose(f);
 }
 
+// Time since the last keyboard or mouse input in this session.
+DWORD InputIdleMs() {
+    LASTINPUTINFO lii = { sizeof(lii) };
+    return GetLastInputInfo(&lii) ? GetTickCount() - lii.dwTime : 0;
+}
+
 DWORD WINAPI Worker(LPVOID) {
     refresh_policy::Monitor monitor;
     monitor.BeginStartup();
@@ -1886,9 +1893,22 @@ DWORD WINAPI Worker(LPVOID) {
         refresh_policy::UserNotificationState state =
             pollLess ? QueryNotificationState() : refresh_policy::UserNotificationState::Unknown;
         DWORD effectiveMs = refresh_policy::EffectivePollIntervalMs(baseMs, pollLess, fgFs, state);
+        const DWORD idleMs = InputIdleMs();
+        const bool away = !g_demo && idleMs >= refresh_policy::kAwayAfterMs &&
+                          refresh_policy::IsAway(idleMs, audio_activity::Playing(nullptr));
+        effectiveMs = refresh_policy::AwayPollIntervalMs(effectiveMs, away);
         DWORD delay = monitor.DelayAfterPoll(*v, effectiveMs);
         if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
-        DWORD wait = WaitForMultipleObjects(2, events, FALSE, delay);
+        DWORD wait;
+        for (;;) {
+            const DWORD slice = std::min<DWORD>(delay, refresh_policy::kWaitSliceMs);
+            wait = WaitForMultipleObjects(2, events, FALSE, slice);
+            if (wait != WAIT_TIMEOUT || slice == delay) break;
+            delay -= slice;
+            // Headset drivers ask whether sound played since their last query.
+            const bool sound = audio_activity::Sample();
+            if (away && (sound || InputIdleMs() < refresh_policy::kWaitSliceMs)) break;  // the user is back: poll now
+        }
         if (wait == WAIT_OBJECT_0) return 0;
         monitor.OnWaitFinished(wait == WAIT_TIMEOUT);
     }

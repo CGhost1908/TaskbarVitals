@@ -256,5 +256,33 @@ int main() {
         assert(m.Current() == Mode::Idle);
     }
 
-    std::puts("Refresh policy tests passed (startup schedule, event wakes, resume, arrival, fullscreen interval)");
+    // Away: only without input and without sound; the interval stretches, a longer chosen one is kept.
+    {
+        assert(!IsAway(kAwayAfterMs - 1, false));
+        assert(IsAway(kAwayAfterMs, false));
+        assert(!IsAway(kAwayAfterMs * 3, true));  // a film or a gamepad game: sound plays
+        assert(AwayPollIntervalMs(60000, false) == 60000);
+        assert(AwayPollIntervalMs(60000, true) == kAwayMinPollIntervalMs);
+        assert(AwayPollIntervalMs(2 * kAwayMinPollIntervalMs, true) == 2 * kAwayMinPollIntervalMs);
+    }
+
+    // Headset queries: first one always, then at most every few minutes and only while in use.
+    {
+        const unsigned long long t0 = 1000000;
+        assert(DecideHeadsetQuery(false, false, 0, 0, t0) == HeadsetQuery::Query);
+        assert(DecideHeadsetQuery(true, false, t0, 0, t0 + 60000) == HeadsetQuery::ReuseLast);
+        assert(DecideHeadsetQuery(true, false, t0, t0, t0 + kHeadsetMinQueryGapMs - 1) == HeadsetQuery::ReuseLast);
+        // Nothing played since the reading: left alone so it can power itself off.
+        assert(DecideHeadsetQuery(true, false, t0, 0, t0 + kHeadsetMinQueryGapMs) == HeadsetQuery::ReportAsleep);
+        // Sound heard recently: asked again.
+        const unsigned long long later = t0 + kHeadsetMinQueryGapMs;
+        assert(DecideHeadsetQuery(true, false, t0, later - 1000, later) == HeadsetQuery::Query);
+        // Sound long ago: asleep.
+        assert(DecideHeadsetQuery(true, false, t0, t0, t0 + kHeadsetInUseMs) == HeadsetQuery::ReportAsleep);
+        // Charging: followed without sound.
+        assert(DecideHeadsetQuery(true, true, t0, 0, later) == HeadsetQuery::Query);
+    }
+
+    std::puts("Refresh policy tests passed (startup schedule, event wakes, resume, arrival, fullscreen interval, "
+              "away interval, headset queries)");
 }
