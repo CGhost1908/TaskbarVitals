@@ -21,12 +21,16 @@
 #include <map>
 #include <cwctype>
 
-namespace {
-
-// IAudioMeterInformation (endpointvolume.h); some MinGW versions only forward-declare it.
-struct IAudioMeter : public IUnknown {
+// IAudioMeterInformation (endpointvolume.h); some MinGW versions only forward-declare it. Kept out of the
+// anonymous namespace: with internal linkage GCC sees no implementation of it and compiles the call into
+// __cxa_pure_virtual, which ends the app as soon as the G435's endpoint meter opens.
+struct G435AudioMeter : public IUnknown {
     virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float* peak) = 0;
 };
+
+namespace {
+
+using IAudioMeter = G435AudioMeter;
 const IID kIidAudioMeter = { 0xC02216F6, 0x8C67, 0x4B5B, { 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64 } };
 
 constexpr USHORT kVid = 0x4C4A, kPid = 0x4155;
