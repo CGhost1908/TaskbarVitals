@@ -203,6 +203,17 @@ std::wstring LoadWidgetMonitor() {
 void SaveWidgetMonitor(const std::wstring& v) {
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, L"WidgetMonitor", REG_SZ, v.c_str(), (DWORD)((v.size() + 1) * sizeof(wchar_t)));
 }
+std::wstring LoadStringSetting(const wchar_t* name, const wchar_t* defaultVal) {
+    wchar_t buf[512] = {};
+    DWORD size = sizeof(buf) - sizeof(wchar_t);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, name, RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS && buf[0])
+        return buf;
+    return defaultVal ? defaultVal : L"";
+}
+void SaveStringSetting(const wchar_t* name, const std::wstring& v) {
+    if (v.empty()) RegDeleteKeyValueW(HKEY_CURRENT_USER, kSettingsKey, name);
+    else RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, name, REG_SZ, v.c_str(), (DWORD)((v.size() + 1) * sizeof(wchar_t)));
+}
 
 bool LoadStacked() { return LoadBoolSetting(L"StackedLayout", false); }
 void SaveStacked(bool on) { SaveBoolSetting(L"StackedLayout", on); }
@@ -434,6 +445,7 @@ const std::vector<BoolSettingBinding>& SettingsBoolBindings() {
         { &g_cleanRamHeavy, L"CleanRamHeavy", &settings_port::SettingsSnapshot::cleanRamHeavy, &settings_port::SettingsPresence::cleanRamHeavy },
         { &g_brandColors, L"BrandColors", &settings_port::SettingsSnapshot::brandColors, &settings_port::SettingsPresence::brandColors },
         { &g_systemColors, L"SystemColors", &settings_port::SettingsSnapshot::systemColors, &settings_port::SettingsPresence::systemColors },
+        { &g_autoMicSwitch, L"AutoMicSwitch", &settings_port::SettingsSnapshot::autoMicSwitch, &settings_port::SettingsPresence::autoMicSwitch },
     };
     return kBindings;
 }
@@ -462,6 +474,10 @@ settings_port::SettingsSnapshot BuildCurrentSettingsSnapshot() {
     s.systemOrder = g_systemOrder;
 
     s.widgetMonitor = g_widgetMonitor;
+    s.headsetMicId = g_headsetMicId;
+    s.headsetMicName = g_headsetMicName;
+    s.secondaryMicId = g_secondaryMicId;
+    s.secondaryMicName = g_secondaryMicName;
     s.language = i18n::Choice();
     s.ignoreDevices = ignore_devices::FormatList(ignore_devices::Parse(LoadIgnoreDevicesRaw()));
     s.hiddenDevices = g_hidden;
@@ -542,6 +558,10 @@ void ApplyImportedSettings(const settings_port::ParsedSettings& parsed) {
         SaveSystemOrder();
     }
     if (has.widgetMonitor) SetWidgetMonitor(v.widgetMonitor);
+    if (has.headsetMicId) { g_headsetMicId = v.headsetMicId; SaveStringSetting(L"HeadsetMicId", g_headsetMicId); }
+    if (has.headsetMicName) { g_headsetMicName = v.headsetMicName; SaveStringSetting(L"HeadsetMicName", g_headsetMicName); }
+    if (has.secondaryMicId) { g_secondaryMicId = v.secondaryMicId; SaveStringSetting(L"SecondaryMicId", g_secondaryMicId); }
+    if (has.secondaryMicName) { g_secondaryMicName = v.secondaryMicName; SaveStringSetting(L"SecondaryMicName", g_secondaryMicName); }
     if (has.language) i18n::SetChoice(v.language);
     if (has.ignoreDevices) {
         SaveIgnoreDevicesRaw(v.ignoreDevices);
@@ -589,6 +609,7 @@ void ApplyImportedSettings(const settings_port::ParsedSettings& parsed) {
 
     ApplyStripOptions();
     Reconcile();
+    SyncAutoMicSwitch(true);
     TickSystemReadings(true);
     RedrawAll();
     UpdateWidget();
@@ -638,6 +659,10 @@ void ResetSettingsToDefaults() {
         parsed.has.uiTheme = true;
         parsed.has.systemOrder = true;
         parsed.has.widgetMonitor = true;
+        parsed.has.headsetMicId = true;
+        parsed.has.headsetMicName = true;
+        parsed.has.secondaryMicId = true;
+        parsed.has.secondaryMicName = true;
         // Intentionally preserve current UI language (parsed.has.language = false).
         parsed.has.language = false;
         parsed.has.ignoreDevices = true;

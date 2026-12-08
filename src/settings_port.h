@@ -90,6 +90,7 @@ struct SettingsSnapshot {
     bool autoCheckUpdates = true;
     bool pollLessFullscreen = true;
     bool localApiPipe = false;
+    bool autoMicSwitch = false;
 
     // Numbers / enums / ordering
     int taskbarOffset = 0;
@@ -109,6 +110,10 @@ struct SettingsSnapshot {
 
     // Strings & collections
     std::wstring widgetMonitor = L"all";
+    std::wstring headsetMicId;
+    std::wstring headsetMicName;
+    std::wstring secondaryMicId;
+    std::wstring secondaryMicName;
     std::wstring language;
     std::wstring ignoreDevices;
     std::set<std::wstring> hiddenDevices;
@@ -167,6 +172,7 @@ struct SettingsPresence {
     bool autoCheckUpdates = false;
     bool pollLessFullscreen = false;
     bool localApiPipe = false;
+    bool autoMicSwitch = false;
 
     bool taskbarOffset = false;
     bool verticalPlace = false;
@@ -184,6 +190,10 @@ struct SettingsPresence {
     bool systemOrder = false;
 
     bool widgetMonitor = false;
+    bool headsetMicId = false;
+    bool headsetMicName = false;
+    bool secondaryMicId = false;
+    bool secondaryMicName = false;
     bool language = false;
     bool ignoreDevices = false;
     bool hiddenDevices = false;
@@ -208,8 +218,8 @@ struct BoolFieldDesc {
     bool SettingsPresence::* has;
 };
 
-inline const std::array<BoolFieldDesc, 49>& BoolFields() {
-    static const std::array<BoolFieldDesc, 49> kFields = {{
+inline const std::array<BoolFieldDesc, 50>& BoolFields() {
+    static const std::array<BoolFieldDesc, 50> kFields = {{
         { "TaskbarWidget", &SettingsSnapshot::taskbarWidget, &SettingsPresence::taskbarWidget },
         { "MyFinderWidget", &SettingsSnapshot::myFinderWidget, &SettingsPresence::myFinderWidget },
         { "HideLastKnownDevices", &SettingsSnapshot::hideLastKnownDevices, &SettingsPresence::hideLastKnownDevices },
@@ -259,6 +269,7 @@ inline const std::array<BoolFieldDesc, 49>& BoolFields() {
         { "AutoCheckUpdates", &SettingsSnapshot::autoCheckUpdates, &SettingsPresence::autoCheckUpdates },
         { "PollLessFullscreen", &SettingsSnapshot::pollLessFullscreen, &SettingsPresence::pollLessFullscreen },
         { "LocalApiPipe", &SettingsSnapshot::localApiPipe, &SettingsPresence::localApiPipe },
+        { "AutoMicSwitch", &SettingsSnapshot::autoMicSwitch, &SettingsPresence::autoMicSwitch },
     }};
     return kFields;
 }
@@ -767,6 +778,10 @@ inline std::string SettingsToJson(const SettingsSnapshot& s) {
     }
 
     lines.push_back("  \"WidgetMonitor\": " + detail::JsonQuotedWide(s.widgetMonitor));
+    lines.push_back("  \"HeadsetMicId\": " + detail::JsonQuotedWide(s.headsetMicId));
+    lines.push_back("  \"HeadsetMicName\": " + detail::JsonQuotedWide(s.headsetMicName));
+    lines.push_back("  \"SecondaryMicId\": " + detail::JsonQuotedWide(s.secondaryMicId));
+    lines.push_back("  \"SecondaryMicName\": " + detail::JsonQuotedWide(s.secondaryMicName));
     lines.push_back("  \"Language\": " + detail::JsonQuotedWide(s.language));
     lines.push_back("  \"IgnoreDevices\": " + detail::JsonQuotedWide(s.ignoreDevices));
 
@@ -903,6 +918,22 @@ inline bool ParseSettingsJson(const std::string& json, ParsedSettings& out) {
                 if (!w.empty() && w.size() <= kMaxMonitorChars && detail::NoControlChars(w)) {
                     out.values.widgetMonitor = std::move(w);
                     out.has.widgetMonitor = true;
+                    ++out.acceptedCount;
+                } else {
+                    ++out.rejectedFields;
+                }
+            } else {
+                ++out.rejectedFields;
+            }
+        } else if (key == "HeadsetMicId" || key == "HeadsetMicName" ||
+                   key == "SecondaryMicId" || key == "SecondaryMicName") {
+            if (val.type == detail::JsonValue::Type::String && val.str.find('\0') == std::string::npos) {
+                std::wstring w = Utf8ToWide(val.str);
+                if (w.size() <= kMaxMonitorChars && detail::NoControlChars(w)) {
+                    if (key == "HeadsetMicId") { out.values.headsetMicId = std::move(w); out.has.headsetMicId = true; }
+                    else if (key == "HeadsetMicName") { out.values.headsetMicName = std::move(w); out.has.headsetMicName = true; }
+                    else if (key == "SecondaryMicId") { out.values.secondaryMicId = std::move(w); out.has.secondaryMicId = true; }
+                    else { out.values.secondaryMicName = std::move(w); out.has.secondaryMicName = true; }
                     ++out.acceptedCount;
                 } else {
                     ++out.rejectedFields;

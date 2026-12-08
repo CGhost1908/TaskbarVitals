@@ -26,6 +26,8 @@ std::wstring LoadIgnoreDevicesRaw();
 void SaveIgnoreDevicesRaw(const std::wstring& raw);
 bool LoadBoolSetting(const wchar_t* name, bool defaultVal);
 void SaveBoolSetting(const wchar_t* name, bool on);
+std::wstring LoadStringSetting(const wchar_t* name, const wchar_t* defaultVal = L"");
+void SaveStringSetting(const wchar_t* name, const std::wstring& v);
 void LoadAlertThresholds();
 void SaveAlertThresholds();
 bool LoadWidgetMode();

@@ -49,6 +49,7 @@
 #include "status_json.h"
 #include "refresh_policy.h"
 #include "audio_activity.h"
+#include "mic_switch.h"
 #include "settings_port.h"
 #include "memory_trim.h"
 #include "fluent_ui.h"
@@ -168,7 +169,41 @@ ULONGLONG g_lastPollTick = 0;
 std::atomic<DWORD> g_pollIntervalMs{ 60 * 1000 };  // set from the menu, read by the worker thread
 std::atomic<bool> g_pollLessFullscreen{ true };
 bool g_localApiPipe = false;
+bool g_autoMicSwitch = false;
+std::wstring g_headsetMicId;
+std::wstring g_headsetMicName;
+std::wstring g_secondaryMicId;
+std::wstring g_secondaryMicName;
+bool g_polledDevicesOnce = false;
+int g_lastHeadsetState = -1;
+bool g_micSwitchApplied = false;
 bool g_settingsDialogOpen = false;
+
+bool AnyHeadsetConnected() {
+    for (const auto& [k, e] : g_entries) {
+        if (e.st.kind == DeviceKind::Headset && e.st.connected && !e.st.asleep) return true;
+    }
+    return false;
+}
+
+void SyncAutoMicSwitch(bool resetApplied) {
+    if (resetApplied) g_micSwitchApplied = false;
+    if (g_demo || !g_autoMicSwitch || !g_polledDevicesOnce) return;
+    const int state = AnyHeadsetConnected() ? 1 : 0;
+    if (state != g_lastHeadsetState) {
+        g_lastHeadsetState = state;
+        g_micSwitchApplied = false;
+    }
+    if (g_micSwitchApplied) return;
+    const std::wstring& targetId = (state == 1) ? g_headsetMicId : g_secondaryMicId;
+    if (targetId.empty()) {
+        g_micSwitchApplied = true;
+        return;
+    }
+    if (mic_switch::SetDefaultCaptureDevice(targetId)) {
+        g_micSwitchApplied = true;
+    }
+}
 osd_policy::OsdMode g_osdMode = osd_policy::OsdMode::FullscreenOnly;
 osd_policy::OsdCorner g_osdCorner = osd_policy::OsdCorner::TopRight;
 alerts::AlertSound g_alertSound = alerts::AlertSound::Off;
@@ -1364,6 +1399,8 @@ void OnResults(std::vector<DeviceStatus>& results) {
             ++it;
         }
     }
+    g_polledDevicesOnce = true;
+    SyncAutoMicSwitch();
     Reconcile();
     UpdatePlaceholder();
     UpdateWidget();
@@ -1925,7 +1962,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         g_alertIconAdded = false;
         KillTimer(g_hwnd, TIMER_ALERT_ICON);
         ReAddAll();
-        Reconcile();
+        g_polledDevicesOnce = true;
+    SyncAutoMicSwitch();
+    Reconcile();
         return 0;
     }
     switch (msg) {
@@ -2404,6 +2443,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     g_osdMode = LoadOsdMode();
     g_osdCorner = LoadOsdCorner();
     g_localApiPipe = LoadBoolSetting(L"LocalApiPipe", false);
+    g_autoMicSwitch = LoadBoolSetting(L"AutoMicSwitch", false);
+    g_headsetMicId = LoadStringSetting(L"HeadsetMicId");
+    g_headsetMicName = LoadStringSetting(L"HeadsetMicName");
+    g_secondaryMicId = LoadStringSetting(L"SecondaryMicId");
+    g_secondaryMicName = LoadStringSetting(L"SecondaryMicName");
     g_uiTheme = LoadUiTheme();
     i18n::Init();
     g_widgetMonitor = LoadWidgetMonitor();
@@ -2417,6 +2461,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     battery_intelligence::Initialize(g_demo);
     dashboard::SetSpeedTestHandler(StartNetSpeedTest);
     InitHubHost();
+    g_polledDevicesOnce = true;
+    SyncAutoMicSwitch();
     Reconcile();
     if (AnyReading()) TickSystemReadings(true);
     if (g_localApiPipe) {

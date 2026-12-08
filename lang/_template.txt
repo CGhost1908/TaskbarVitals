@@ -550,3 +550,13 @@ Reset settings to defaults... =
 Reset settings to defaults = 
 Reset all Taskbar Vitals settings to their defaults?\n\nYour language, battery history, and Windows startup setting will be kept. = 
 Settings have been reset to defaults. = 
+
+# Headset microphone auto-switch
+Headset microphone = 
+Auto-switch microphone with headset = 
+Switch to the headset mic when connected and to the secondary mic when disconnected = 
+Secondary microphone = 
+Not set = 
+Used when your headset is turned on and connected = 
+Used when your headset is turned off or disconnected = 
+Currently disconnected = 

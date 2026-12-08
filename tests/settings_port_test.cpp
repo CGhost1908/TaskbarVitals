@@ -60,6 +60,7 @@ void TestSettingsRoundTrip() {
     s.autoCheckUpdates = false;
     s.pollLessFullscreen = false;
     s.localApiPipe = true;
+    s.autoMicSwitch = true;
 
     s.taskbarOffset = -120;
     s.verticalPlace = 2;
@@ -77,6 +78,10 @@ void TestSettingsRoundTrip() {
     s.systemOrder = { 6, 5, 4, 3, 2, 1, 0 };
 
     s.widgetMonitor = L"\\\\.\\DISPLAY2";
+    s.headsetMicId = L"{0.0.1.00000000}.{11111111-1111-1111-1111-111111111111}";
+    s.headsetMicName = L"Headset Microphone (Arctis Nova 7)";
+    s.secondaryMicId = L"{0.0.1.00000000}.{22222222-2222-2222-2222-222222222222}";
+    s.secondaryMicName = L"Microphone (Built-in Array)";
     s.language = L"tr";
     s.ignoreDevices = L"046D:C547, 1532:0084";
     s.hiddenDevices = { L"razer:mouse1", L"bt:buds\u00e7" };
@@ -91,7 +96,7 @@ void TestSettingsRoundTrip() {
     assert(ParseSettingsJson(json, parsed));
     assert(parsed.ignoredUnknown == 0);
     assert(parsed.rejectedFields == 0);
-    assert(parsed.acceptedCount == 70);
+    assert(parsed.acceptedCount == 75);
 
     const auto& v = parsed.values;
     assert(v.taskbarWidget == s.taskbarWidget);
@@ -142,6 +147,7 @@ void TestSettingsRoundTrip() {
     assert(v.autoCheckUpdates == s.autoCheckUpdates);
     assert(v.pollLessFullscreen == s.pollLessFullscreen);
     assert(v.localApiPipe == s.localApiPipe);
+    assert(v.autoMicSwitch == s.autoMicSwitch);
     assert(v.taskbarOffset == s.taskbarOffset);
     assert(v.verticalPlace == s.verticalPlace);
     assert(v.pollIntervalSeconds == s.pollIntervalSeconds);
@@ -157,6 +163,10 @@ void TestSettingsRoundTrip() {
     assert(v.uiTheme == s.uiTheme);
     assert(v.systemOrder == s.systemOrder);
     assert(v.widgetMonitor == s.widgetMonitor);
+    assert(v.headsetMicId == s.headsetMicId);
+    assert(v.headsetMicName == s.headsetMicName);
+    assert(v.secondaryMicId == s.secondaryMicId);
+    assert(v.secondaryMicName == s.secondaryMicName);
     assert(v.language == s.language);
     assert(v.ignoreDevices == s.ignoreDevices);
     assert(v.hiddenDevices == s.hiddenDevices);

@@ -184,6 +184,11 @@ extern ULONGLONG g_lastPollTick;
 extern std::atomic<DWORD> g_pollIntervalMs;
 extern std::atomic<bool> g_pollLessFullscreen;
 extern bool g_localApiPipe;
+extern bool g_autoMicSwitch;
+extern std::wstring g_headsetMicId;
+extern std::wstring g_headsetMicName;
+extern std::wstring g_secondaryMicId;
+extern std::wstring g_secondaryMicName;
 extern bool g_settingsDialogOpen;
 extern osd_policy::OsdMode g_osdMode;
 extern osd_policy::OsdCorner g_osdCorner;
@@ -242,5 +247,6 @@ dashboard::PreviewState BuildPreviewState();
 void StartNetSpeedTest();
 void StartRamClean();
 void OnRamCleaned(WPARAM outcome, LPARAM freedMb);
+void SyncAutoMicSwitch(bool resetApplied = false);
 
 }  // namespace app
