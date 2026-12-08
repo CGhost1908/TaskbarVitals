@@ -59,6 +59,8 @@ constexpr UINT PLACEHOLDER_ID = 1;
 constexpr UINT ALERT_ICON_ID = 2;
 constexpr UINT SYS_TRAY_UID_BASE = 10;
 
+constexpr int kPlaybackHotkeyCount = 6;
+
 inline const wchar_t* kAppName = L"Taskbar Vitals";
 inline const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 inline const wchar_t* kRunValue = L"WirelessBattery";
@@ -190,6 +192,9 @@ extern std::wstring g_headsetMicId;
 extern std::wstring g_headsetMicName;
 extern std::wstring g_secondaryMicId;
 extern std::wstring g_secondaryMicName;
+extern std::wstring g_defaultPlaybackId;
+extern std::wstring g_defaultPlaybackName;
+extern int g_playbackHotkey;
 extern bool g_settingsDialogOpen;
 extern osd_policy::OsdMode g_osdMode;
 extern osd_policy::OsdCorner g_osdCorner;
@@ -249,5 +254,6 @@ void StartNetSpeedTest();
 void StartRamClean();
 void OnRamCleaned(WPARAM outcome, LPARAM freedMb);
 void SyncAutoMicSwitch(bool resetApplied = false);
+void SyncPlaybackHotkey();
 
 }  // namespace app

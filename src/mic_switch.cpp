@@ -55,14 +55,87 @@ std::wstring FriendlyName(IMMDevice* dev) {
     return name;
 }
 
-std::wstring DefaultIdWithEnum(IMMDeviceEnumerator* en, ERole role) {
+std::wstring DefaultIdWithEnum(IMMDeviceEnumerator* en, EDataFlow flow, ERole role) {
     std::wstring id;
     IMMDevice* dev = nullptr;
-    if (SUCCEEDED(en->GetDefaultAudioEndpoint(eCapture, role, &dev)) && dev) {
+    if (SUCCEEDED(en->GetDefaultAudioEndpoint(flow, role, &dev)) && dev) {
         id = EndpointId(dev);
         dev->Release();
     }
     return id;
+}
+
+std::vector<mic_switch::CaptureDevice> ListEndpoints(EDataFlow flow) {
+    std::vector<mic_switch::CaptureDevice> out;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IMMDeviceEnumerator* en = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
+        IMMDeviceCollection* list = nullptr;
+        if (SUCCEEDED(en->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE | DEVICE_STATE_UNPLUGGED, &list)) && list) {
+            UINT count = 0;
+            list->GetCount(&count);
+            for (UINT i = 0; i < count; i++) {
+                IMMDevice* dev = nullptr;
+                if (FAILED(list->Item(i, &dev)) || !dev) continue;
+                DWORD state = 0;
+                dev->GetState(&state);
+                mic_switch::CaptureDevice cd;
+                cd.id = EndpointId(dev);
+                cd.name = FriendlyName(dev);
+                cd.active = (state == DEVICE_STATE_ACTIVE);
+                if (!cd.id.empty()) {
+                    if (cd.name.empty()) cd.name = cd.id;
+                    out.push_back(std::move(cd));
+                }
+                dev->Release();
+            }
+            list->Release();
+        }
+        en->Release();
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+
+    std::sort(out.begin(), out.end(), [](const mic_switch::CaptureDevice& a, const mic_switch::CaptureDevice& b) {
+        if (a.active != b.active) return a.active > b.active;
+        return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
+    });
+    return out;
+}
+
+bool SetDefaultEndpointForFlow(const std::wstring& deviceId, EDataFlow flow) {
+    if (deviceId.empty()) return false;
+    bool ok = false;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IMMDeviceEnumerator* en = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
+        IMMDevice* dev = nullptr;
+        if (SUCCEEDED(en->GetDevice(deviceId.c_str(), &dev)) && dev) {
+            DWORD state = 0;
+            if (SUCCEEDED(dev->GetState(&state)) && state == DEVICE_STATE_ACTIVE) {
+                const bool alreadyConsole = (DefaultIdWithEnum(en, flow, eConsole) == deviceId);
+                const bool alreadyComm = (DefaultIdWithEnum(en, flow, eCommunications) == deviceId);
+                if (alreadyConsole && alreadyComm) {
+                    ok = true;
+                } else {
+                    AudioPolicyConfig* cfg = nullptr;
+                    if (SUCCEEDED(CoCreateInstance(kClsidPolicyConfigClient, nullptr, CLSCTX_INPROC_SERVER,
+                                                   kIidPolicyConfig, reinterpret_cast<void**>(&cfg))) && cfg) {
+                        HRESULT hrConsole = cfg->SetDefaultEndpoint(deviceId.c_str(), eConsole);
+                        cfg->SetDefaultEndpoint(deviceId.c_str(), eMultimedia);
+                        cfg->SetDefaultEndpoint(deviceId.c_str(), eCommunications);
+                        ok = SUCCEEDED(hrConsole);
+                        cfg->Release();
+                    }
+                }
+            }
+            dev->Release();
+        }
+        en->Release();
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return ok;
 }
 
 class EndpointNotifyClient final : public IMMNotificationClient {
@@ -124,41 +197,11 @@ EndpointNotifyClient* g_watchClient = nullptr;
 namespace mic_switch {
 
 std::vector<CaptureDevice> ListCaptureDevices() {
-    std::vector<CaptureDevice> out;
-    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    IMMDeviceEnumerator* en = nullptr;
-    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
-                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
-        IMMDeviceCollection* list = nullptr;
-        if (SUCCEEDED(en->EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE | DEVICE_STATE_UNPLUGGED, &list)) && list) {
-            UINT count = 0;
-            list->GetCount(&count);
-            for (UINT i = 0; i < count; i++) {
-                IMMDevice* dev = nullptr;
-                if (FAILED(list->Item(i, &dev)) || !dev) continue;
-                DWORD state = 0;
-                dev->GetState(&state);
-                CaptureDevice cd;
-                cd.id = EndpointId(dev);
-                cd.name = FriendlyName(dev);
-                cd.active = (state == DEVICE_STATE_ACTIVE);
-                if (!cd.id.empty()) {
-                    if (cd.name.empty()) cd.name = cd.id;
-                    out.push_back(std::move(cd));
-                }
-                dev->Release();
-            }
-            list->Release();
-        }
-        en->Release();
-    }
-    if (SUCCEEDED(init)) CoUninitialize();
+    return ListEndpoints(eCapture);
+}
 
-    std::sort(out.begin(), out.end(), [](const CaptureDevice& a, const CaptureDevice& b) {
-        if (a.active != b.active) return a.active > b.active;
-        return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
-    });
-    return out;
+std::vector<CaptureDevice> ListPlaybackDevices() {
+    return ListEndpoints(eRender);
 }
 
 std::wstring DefaultCaptureDeviceId(int role) {
@@ -168,7 +211,7 @@ std::wstring DefaultCaptureDeviceId(int role) {
     if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
                                    __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
         ERole er = role == 2 ? eCommunications : role == 1 ? eMultimedia : eConsole;
-        id = DefaultIdWithEnum(en, er);
+        id = DefaultIdWithEnum(en, eCapture, er);
         en->Release();
     }
     if (SUCCEEDED(init)) CoUninitialize();
@@ -176,38 +219,11 @@ std::wstring DefaultCaptureDeviceId(int role) {
 }
 
 bool SetDefaultCaptureDevice(const std::wstring& deviceId) {
-    if (deviceId.empty()) return false;
-    bool ok = false;
-    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    IMMDeviceEnumerator* en = nullptr;
-    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
-                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
-        IMMDevice* dev = nullptr;
-        if (SUCCEEDED(en->GetDevice(deviceId.c_str(), &dev)) && dev) {
-            DWORD state = 0;
-            if (SUCCEEDED(dev->GetState(&state)) && state == DEVICE_STATE_ACTIVE) {
-                const bool alreadyConsole = (DefaultIdWithEnum(en, eConsole) == deviceId);
-                const bool alreadyComm = (DefaultIdWithEnum(en, eCommunications) == deviceId);
-                if (alreadyConsole && alreadyComm) {
-                    ok = true;
-                } else {
-                    AudioPolicyConfig* cfg = nullptr;
-                    if (SUCCEEDED(CoCreateInstance(kClsidPolicyConfigClient, nullptr, CLSCTX_INPROC_SERVER,
-                                                   kIidPolicyConfig, reinterpret_cast<void**>(&cfg))) && cfg) {
-                        HRESULT hrConsole = cfg->SetDefaultEndpoint(deviceId.c_str(), eConsole);
-                        cfg->SetDefaultEndpoint(deviceId.c_str(), eMultimedia);
-                        cfg->SetDefaultEndpoint(deviceId.c_str(), eCommunications);
-                        ok = SUCCEEDED(hrConsole);
-                        cfg->Release();
-                    }
-                }
-            }
-            dev->Release();
-        }
-        en->Release();
-    }
-    if (SUCCEEDED(init)) CoUninitialize();
-    return ok;
+    return SetDefaultEndpointForFlow(deviceId, eCapture);
+}
+
+bool SetDefaultPlaybackDevice(const std::wstring& deviceId) {
+    return SetDefaultEndpointForFlow(deviceId, eRender);
 }
 
 bool IsCaptureDeviceActive(const std::wstring& deviceId) {

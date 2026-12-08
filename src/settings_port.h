@@ -106,6 +106,7 @@ struct SettingsSnapshot {
     int quietHours = 0;
     int eveningReminderHour = 0;
     int uiTheme = 0;
+    int playbackHotkey = 0;
     std::vector<int> systemOrder{ 0, 1, 2, 3, 4, 5, 6 };
 
     // Strings & collections
@@ -114,6 +115,8 @@ struct SettingsSnapshot {
     std::wstring headsetMicName;
     std::wstring secondaryMicId;
     std::wstring secondaryMicName;
+    std::wstring defaultPlaybackId;
+    std::wstring defaultPlaybackName;
     std::wstring language;
     std::wstring ignoreDevices;
     std::set<std::wstring> hiddenDevices;
@@ -187,6 +190,7 @@ struct SettingsPresence {
     bool quietHours = false;
     bool eveningReminderHour = false;
     bool uiTheme = false;
+    bool playbackHotkey = false;
     bool systemOrder = false;
 
     bool widgetMonitor = false;
@@ -194,6 +198,8 @@ struct SettingsPresence {
     bool headsetMicName = false;
     bool secondaryMicId = false;
     bool secondaryMicName = false;
+    bool defaultPlaybackId = false;
+    bool defaultPlaybackName = false;
     bool language = false;
     bool ignoreDevices = false;
     bool hiddenDevices = false;
@@ -333,6 +339,10 @@ inline bool ValidQuietHours(int v) {
 
 inline bool ValidUiTheme(int v) {
     return v >= 0 && v <= 3;
+}
+
+inline bool ValidPlaybackHotkey(int v) {
+    return v >= 0 && v <= 5;
 }
 
 inline bool ValidEveningReminderHour(int v) {
@@ -764,6 +774,7 @@ inline std::string SettingsToJson(const SettingsSnapshot& s) {
     lines.push_back("  \"QuietHours\": " + std::to_string(s.quietHours));
     lines.push_back("  \"EveningReminderHour\": " + std::to_string(s.eveningReminderHour));
     lines.push_back("  \"UiTheme\": " + std::to_string(s.uiTheme));
+    lines.push_back("  \"PlaybackHotkey\": " + std::to_string(s.playbackHotkey));
 
     {
         const std::vector<int> normOrder =
@@ -782,6 +793,8 @@ inline std::string SettingsToJson(const SettingsSnapshot& s) {
     lines.push_back("  \"HeadsetMicName\": " + detail::JsonQuotedWide(s.headsetMicName));
     lines.push_back("  \"SecondaryMicId\": " + detail::JsonQuotedWide(s.secondaryMicId));
     lines.push_back("  \"SecondaryMicName\": " + detail::JsonQuotedWide(s.secondaryMicName));
+    lines.push_back("  \"DefaultPlaybackId\": " + detail::JsonQuotedWide(s.defaultPlaybackId));
+    lines.push_back("  \"DefaultPlaybackName\": " + detail::JsonQuotedWide(s.defaultPlaybackName));
     lines.push_back("  \"Language\": " + detail::JsonQuotedWide(s.language));
     lines.push_back("  \"IgnoreDevices\": " + detail::JsonQuotedWide(s.ignoreDevices));
 
@@ -905,6 +918,8 @@ inline bool ParseSettingsJson(const std::string& json, ParsedSettings& out) {
             acceptInt(val, detail::ValidEveningReminderHour, out.values.eveningReminderHour, out.has.eveningReminderHour);
         } else if (key == "UiTheme") {
             acceptInt(val, detail::ValidUiTheme, out.values.uiTheme, out.has.uiTheme);
+        } else if (key == "PlaybackHotkey") {
+            acceptInt(val, detail::ValidPlaybackHotkey, out.values.playbackHotkey, out.has.playbackHotkey);
         } else if (key == "SystemOrder") {
             if (detail::ParseSystemOrderValue(val, out.values.systemOrder)) {
                 out.has.systemOrder = true;
@@ -926,14 +941,17 @@ inline bool ParseSettingsJson(const std::string& json, ParsedSettings& out) {
                 ++out.rejectedFields;
             }
         } else if (key == "HeadsetMicId" || key == "HeadsetMicName" ||
-                   key == "SecondaryMicId" || key == "SecondaryMicName") {
+                   key == "SecondaryMicId" || key == "SecondaryMicName" ||
+                   key == "DefaultPlaybackId" || key == "DefaultPlaybackName") {
             if (val.type == detail::JsonValue::Type::String && val.str.find('\0') == std::string::npos) {
                 std::wstring w = Utf8ToWide(val.str);
                 if (w.size() <= kMaxMonitorChars && detail::NoControlChars(w)) {
                     if (key == "HeadsetMicId") { out.values.headsetMicId = std::move(w); out.has.headsetMicId = true; }
                     else if (key == "HeadsetMicName") { out.values.headsetMicName = std::move(w); out.has.headsetMicName = true; }
                     else if (key == "SecondaryMicId") { out.values.secondaryMicId = std::move(w); out.has.secondaryMicId = true; }
-                    else { out.values.secondaryMicName = std::move(w); out.has.secondaryMicName = true; }
+                    else if (key == "SecondaryMicName") { out.values.secondaryMicName = std::move(w); out.has.secondaryMicName = true; }
+                    else if (key == "DefaultPlaybackId") { out.values.defaultPlaybackId = std::move(w); out.has.defaultPlaybackId = true; }
+                    else { out.values.defaultPlaybackName = std::move(w); out.has.defaultPlaybackName = true; }
                     ++out.acceptedCount;
                 } else {
                     ++out.rejectedFields;

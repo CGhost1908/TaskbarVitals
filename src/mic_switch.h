@@ -1,5 +1,5 @@
 #pragma once
-// Enumerates Windows recording (capture) audio endpoints and switches the default microphone.
+// Enumerates Windows audio endpoints (capture/playback) and switches the default device.
 #include <windows.h>
 
 #include <string>
@@ -13,17 +13,19 @@ struct CaptureDevice {
     bool active = false;   // DEVICE_STATE_ACTIVE (vs DEVICE_STATE_UNPLUGGED)
 };
 
-// Lists recording (capture) endpoints (both active and unplugged, sorted with active first).
+// Lists recording (capture) or playback (render) endpoints (active and unplugged, active first).
 std::vector<CaptureDevice> ListCaptureDevices();
+std::vector<CaptureDevice> ListPlaybackDevices();
 
 // Returns the current default capture endpoint ID for the given role (0=Console, 2=Communications), or empty.
 std::wstring DefaultCaptureDeviceId(int role = 0);
 
-// Sets the default capture endpoint for Console, Multimedia, and Communications roles.
+// Sets the default capture or playback endpoint for Console, Multimedia, and Communications roles.
 // Returns true if the endpoint is active and setting the default succeeded (or was already active default).
 bool SetDefaultCaptureDevice(const std::wstring& deviceId);
+bool SetDefaultPlaybackDevice(const std::wstring& deviceId);
 
-// Returns true if the given capture endpoint exists and is currently DEVICE_STATE_ACTIVE.
+// Returns true if the given endpoint exists and is currently DEVICE_STATE_ACTIVE.
 bool IsCaptureDeviceActive(const std::wstring& deviceId);
 
 // Registers/unregisters a CoreAudio IMMNotificationClient that posts `msg` to `hwnd`
