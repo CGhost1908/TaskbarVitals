@@ -39,6 +39,7 @@ constexpr UINT WM_RESULTS = WM_APP + 2;
 constexpr UINT WM_WIDGET_CLICK = WM_APP + 3;
 constexpr UINT WM_DEVICE_EVENT = WM_APP + 4;  // lParam: ms to wait before polling
 constexpr UINT WM_RAM_CLEANED = WM_APP + 5;   // wParam: ram_purge::Outcome, lParam: freed MB
+constexpr UINT WM_MIC_ENDPOINT_CHANGE = WM_APP + 6;
 constexpr UINT_PTR TIMER_DEBOUNCE = 1;
 constexpr UINT_PTR TIMER_WIDGET = 2;
 constexpr UINT_PTR TIMER_ALERT_ICON = 3;
@@ -184,7 +185,7 @@ extern ULONGLONG g_lastPollTick;
 extern std::atomic<DWORD> g_pollIntervalMs;
 extern std::atomic<bool> g_pollLessFullscreen;
 extern bool g_localApiPipe;
-extern bool g_autoMicSwitch;
+extern std::atomic<bool> g_autoMicSwitch;
 extern std::wstring g_headsetMicId;
 extern std::wstring g_headsetMicName;
 extern std::wstring g_secondaryMicId;

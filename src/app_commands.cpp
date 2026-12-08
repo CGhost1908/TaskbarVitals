@@ -450,7 +450,7 @@ void SetQuietHours(quiet_hours::Mode mode) {
 }
 
 void SetAutoMicSwitch(bool on) {
-    g_autoMicSwitch = on;
+    g_autoMicSwitch.store(on);
     SaveBoolSetting(L"AutoMicSwitch", on);
     SyncAutoMicSwitch(true);
 }
@@ -865,7 +865,7 @@ void RunCommand(UINT cmd, const MenuModel& model) {
             g_cleanRamHeavy = !g_cleanRamHeavy;
             SaveBoolSetting(L"CleanRamHeavy", g_cleanRamHeavy);
             break;
-        case ID_AUTO_MIC_SWITCH: SetAutoMicSwitch(!g_autoMicSwitch); break;
+        case ID_AUTO_MIC_SWITCH: SetAutoMicSwitch(!g_autoMicSwitch.load()); break;
         case ID_HEADSET_MIC_CLEAR: SetHeadsetMic(L"", L""); break;
         case ID_SECONDARY_MIC_CLEAR: SetSecondaryMic(L"", L""); break;
         case ID_MODE_WIDGET:
@@ -1458,7 +1458,7 @@ void PanelBuild(panel::Model& out) {
     addToggle(gen, ID_AUTOSTART, T(L"Start with Windows"), AutostartEnabled());
 
     addHeader(gen, T(L"Headset microphone"));
-    addToggle(gen, ID_AUTO_MIC_SWITCH, T(L"Auto-switch microphone with headset"), g_autoMicSwitch, false, false, true, 0,
+    addToggle(gen, ID_AUTO_MIC_SWITCH, T(L"Auto-switch microphone with headset"), g_autoMicSwitch.load(), false, false, true, 0,
               T(L"Switch to the headset mic when connected and to the secondary mic when disconnected"));
     const std::wstring headsetMicLabel = g_headsetMicId.empty()
         ? std::wstring(T(L"Not set"))
@@ -1466,8 +1466,8 @@ void PanelBuild(panel::Model& out) {
     const std::wstring secondaryMicLabel = g_secondaryMicId.empty()
         ? std::wstring(T(L"Not set"))
         : mic_switch::DisplayNameForId(g_panelModel.mics, g_secondaryMicId, g_secondaryMicName);
-    addChoice(gen, ID_POPUP_HEADSET_MIC, T(L"Headset microphone"), headsetMicLabel, !g_autoMicSwitch);
-    addChoice(gen, ID_POPUP_SECONDARY_MIC, T(L"Secondary microphone"), secondaryMicLabel, !g_autoMicSwitch);
+    addChoice(gen, ID_POPUP_HEADSET_MIC, T(L"Headset microphone"), headsetMicLabel, !g_autoMicSwitch.load());
+    addChoice(gen, ID_POPUP_SECONDARY_MIC, T(L"Secondary microphone"), secondaryMicLabel, !g_autoMicSwitch.load());
 
     addHeader(gen, T(L"Advanced & Backup"));
     addToggle(gen, ID_LOCAL_API_PIPE, T(L"Local JSON pipe (\\\\.\\pipe\\TaskbarVitals)"), g_localApiPipe, false, false, true);

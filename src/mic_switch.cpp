@@ -4,6 +4,7 @@
 #include <mmdeviceapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cwctype>
 
 // Undocumented IPolicyConfig interface used on Windows 7/8/10/11 to change the default audio endpoint.
@@ -63,6 +64,60 @@ std::wstring DefaultIdWithEnum(IMMDeviceEnumerator* en, ERole role) {
     }
     return id;
 }
+
+class EndpointNotifyClient final : public IMMNotificationClient {
+public:
+    EndpointNotifyClient(HWND hwnd, UINT msg) : m_hwnd(hwnd), m_msg(msg) {}
+
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return static_cast<ULONG>(++m_ref);
+    }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const long c = --m_ref;
+        if (c == 0) delete this;
+        return static_cast<ULONG>(c);
+    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (!ppv) return E_POINTER;
+        if (riid == __uuidof(IUnknown) || riid == __uuidof(IMMNotificationClient)) {
+            *ppv = static_cast<IMMNotificationClient*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override {
+        Notify();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override {
+        Notify();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override {
+        Notify();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow, ERole, LPCWSTR) override {
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override {
+        return S_OK;
+    }
+
+private:
+    void Notify() const {
+        if (m_hwnd) PostMessageW(m_hwnd, m_msg, 0, 0);
+    }
+    std::atomic<long> m_ref{ 1 };
+    HWND m_hwnd = nullptr;
+    UINT m_msg = 0;
+};
+
+IMMDeviceEnumerator* g_watchEnum = nullptr;
+EndpointNotifyClient* g_watchClient = nullptr;
 
 }  // namespace
 
@@ -153,6 +208,56 @@ bool SetDefaultCaptureDevice(const std::wstring& deviceId) {
     }
     if (SUCCEEDED(init)) CoUninitialize();
     return ok;
+}
+
+bool IsCaptureDeviceActive(const std::wstring& deviceId) {
+    if (deviceId.empty()) return false;
+    bool active = false;
+    HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    IMMDeviceEnumerator* en = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
+        IMMDevice* dev = nullptr;
+        if (SUCCEEDED(en->GetDevice(deviceId.c_str(), &dev)) && dev) {
+            DWORD state = 0;
+            active = SUCCEEDED(dev->GetState(&state)) && state == DEVICE_STATE_ACTIVE;
+            dev->Release();
+        }
+        en->Release();
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return active;
+}
+
+void StartEndpointWatcher(HWND hwnd, UINT msg) {
+    StopEndpointWatcher();
+    if (!hwnd) return;
+    IMMDeviceEnumerator* en = nullptr;
+    if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                   __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&en))) && en) {
+        auto* client = new EndpointNotifyClient(hwnd, msg);
+        if (SUCCEEDED(en->RegisterEndpointNotificationCallback(client))) {
+            g_watchEnum = en;
+            g_watchClient = client;
+        } else {
+            client->Release();
+            en->Release();
+        }
+    }
+}
+
+void StopEndpointWatcher() {
+    if (g_watchEnum && g_watchClient) {
+        g_watchEnum->UnregisterEndpointNotificationCallback(g_watchClient);
+    }
+    if (g_watchClient) {
+        g_watchClient->Release();
+        g_watchClient = nullptr;
+    }
+    if (g_watchEnum) {
+        g_watchEnum->Release();
+        g_watchEnum = nullptr;
+    }
 }
 
 std::wstring DisplayNameForId(const std::vector<CaptureDevice>& devices,

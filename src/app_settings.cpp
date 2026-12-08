@@ -445,7 +445,6 @@ const std::vector<BoolSettingBinding>& SettingsBoolBindings() {
         { &g_cleanRamHeavy, L"CleanRamHeavy", &settings_port::SettingsSnapshot::cleanRamHeavy, &settings_port::SettingsPresence::cleanRamHeavy },
         { &g_brandColors, L"BrandColors", &settings_port::SettingsSnapshot::brandColors, &settings_port::SettingsPresence::brandColors },
         { &g_systemColors, L"SystemColors", &settings_port::SettingsSnapshot::systemColors, &settings_port::SettingsPresence::systemColors },
-        { &g_autoMicSwitch, L"AutoMicSwitch", &settings_port::SettingsSnapshot::autoMicSwitch, &settings_port::SettingsPresence::autoMicSwitch },
     };
     return kBindings;
 }
@@ -457,6 +456,7 @@ settings_port::SettingsSnapshot BuildCurrentSettingsSnapshot() {
     s.autoCheckUpdates = updates::AutomaticSetting();
     s.pollLessFullscreen = g_pollLessFullscreen.load();
     s.localApiPipe = g_localApiPipe;
+    s.autoMicSwitch = g_autoMicSwitch.load();
 
     s.taskbarOffset = LoadTaskbarOffset();
     s.verticalPlace = static_cast<int>(g_verticalPlace);
@@ -513,6 +513,7 @@ void ApplyImportedSettings(const settings_port::ParsedSettings& parsed) {
     if (has.autoCheckUpdates) updates::SetAutomaticSetting(v.autoCheckUpdates);
     if (has.pollLessFullscreen) SetPollLessFullscreen(v.pollLessFullscreen);
     if (has.localApiPipe) SetLocalApiPipe(v.localApiPipe);
+    if (has.autoMicSwitch) { g_autoMicSwitch.store(v.autoMicSwitch); SaveBoolSetting(L"AutoMicSwitch", v.autoMicSwitch); }
 
     if (has.taskbarOffset) SaveTaskbarOffset(v.taskbarOffset);
     if (has.verticalPlace) {
@@ -644,6 +645,7 @@ void ResetSettingsToDefaults() {
         parsed.has.autoCheckUpdates = true;
         parsed.has.pollLessFullscreen = true;
         parsed.has.localApiPipe = true;
+        parsed.has.autoMicSwitch = true;
         parsed.has.taskbarOffset = true;
         parsed.has.verticalPlace = true;
         parsed.has.pollIntervalSeconds = true;

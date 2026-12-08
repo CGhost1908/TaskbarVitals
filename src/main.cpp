@@ -169,26 +169,30 @@ ULONGLONG g_lastPollTick = 0;
 std::atomic<DWORD> g_pollIntervalMs{ 60 * 1000 };  // set from the menu, read by the worker thread
 std::atomic<bool> g_pollLessFullscreen{ true };
 bool g_localApiPipe = false;
-bool g_autoMicSwitch = false;
+std::atomic<bool> g_autoMicSwitch{ false };
 std::wstring g_headsetMicId;
 std::wstring g_headsetMicName;
 std::wstring g_secondaryMicId;
 std::wstring g_secondaryMicName;
 bool g_polledDevicesOnce = false;
 int g_lastHeadsetState = -1;
+int g_lastHeadsetMicActive = -1;
 bool g_micSwitchApplied = false;
 bool g_settingsDialogOpen = false;
 
 bool AnyHeadsetConnected() {
     for (const auto& [k, e] : g_entries) {
-        if (e.st.kind == DeviceKind::Headset && e.st.connected && !e.st.asleep) return true;
+        if (e.st.kind == DeviceKind::Headset && e.st.connected && !e.st.asleep && e.missStreak == 0) return true;
     }
     return false;
 }
 
 void SyncAutoMicSwitch(bool resetApplied) {
-    if (resetApplied) g_micSwitchApplied = false;
-    if (g_demo || !g_autoMicSwitch || !g_polledDevicesOnce) return;
+    if (resetApplied) {
+        g_micSwitchApplied = false;
+        g_lastHeadsetMicActive = -1;
+    }
+    if (g_demo || !g_autoMicSwitch.load() || !g_polledDevicesOnce) return;
     const int state = AnyHeadsetConnected() ? 1 : 0;
     if (state != g_lastHeadsetState) {
         g_lastHeadsetState = state;
@@ -203,6 +207,24 @@ void SyncAutoMicSwitch(bool resetApplied) {
     if (mic_switch::SetDefaultCaptureDevice(targetId)) {
         g_micSwitchApplied = true;
     }
+}
+
+void RefreshSoon(UINT ms);
+
+void OnMicEndpointChanged() {
+    if (g_demo || !g_autoMicSwitch.load()) return;
+    if (!g_headsetMicId.empty()) {
+        const int active = mic_switch::IsCaptureDeviceActive(g_headsetMicId) ? 1 : 0;
+        if (active != g_lastHeadsetMicActive) {
+            g_lastHeadsetMicActive = active;
+            const std::wstring& targetId = active ? g_headsetMicId : g_secondaryMicId;
+            if (!targetId.empty() && mic_switch::SetDefaultCaptureDevice(targetId)) {
+                g_lastHeadsetState = active;
+                g_micSwitchApplied = true;
+            }
+        }
+    }
+    RefreshSoon(500);
 }
 osd_policy::OsdMode g_osdMode = osd_policy::OsdMode::FullscreenOnly;
 osd_policy::OsdCorner g_osdCorner = osd_policy::OsdCorner::TopRight;
@@ -1935,6 +1957,7 @@ DWORD WINAPI Worker(LPVOID) {
                           refresh_policy::IsAway(idleMs, audio_activity::Playing(nullptr));
         effectiveMs = refresh_policy::AwayPollIntervalMs(effectiveMs, away);
         DWORD delay = monitor.DelayAfterPoll(*v, effectiveMs);
+        if (g_autoMicSwitch.load() && !away) delay = std::min<DWORD>(delay, 5000);
         if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
         DWORD wait;
         for (;;) {
@@ -1999,7 +2022,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 if (handle && wp == DBT_DEVICEREMOVECOMPLETE)
                     DropBluetoothRadioWatch(reinterpret_cast<const DEV_BROADCAST_HANDLE*>(lp)->dbch_handle);
-                RefreshSoon(2500);
+                RefreshSoon(g_autoMicSwitch.load() ? 500 : 2500);
                 for (auto& src : g_sources) src->DevicesChanged();
             } else if (handle && (wp == DBT_DEVICEQUERYREMOVE || wp == DBT_DEVICEREMOVEPENDING)) {
                 DropBluetoothRadioWatch(reinterpret_cast<const DEV_BROADCAST_HANDLE*>(lp)->dbch_handle);
@@ -2015,7 +2038,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     if (info.connectionType != kHciSco) {
                         if (info.connected && info.connectionType == kHciAcl)
                             RequestMonitor(refresh_policy::Mode::Arrival, DevicesWithLevel());
-                        RefreshSoon(2500);
+                        RefreshSoon(g_autoMicSwitch.load() ? 500 : 2500);
                     }
                 }
             }
@@ -2060,6 +2083,9 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_RAM_CLEANED:
             OnRamCleaned(wp, lp);
+            return 0;
+        case WM_MIC_ENDPOINT_CHANGE:
+            OnMicEndpointChanged();
             return 0;
         case WM_TIMER:
             if (wp == TIMER_DEBOUNCE) { KillTimer(h, TIMER_DEBOUNCE); SetEvent(g_refreshEvt); }
@@ -2461,9 +2487,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     battery_intelligence::Initialize(g_demo);
     dashboard::SetSpeedTestHandler(StartNetSpeedTest);
     InitHubHost();
-    g_polledDevicesOnce = true;
-    SyncAutoMicSwitch();
     Reconcile();
+    if (!g_demo) mic_switch::StartEndpointWatcher(g_hwnd, WM_MIC_ENDPOINT_CHANGE);
     if (AnyReading()) TickSystemReadings(true);
     if (g_localApiPipe) {
         RefreshLiveApiSnapshot();
@@ -2485,6 +2510,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     }
     // drain results posted after shutdown started
     while (PeekMessageW(&m, nullptr, WM_RESULTS, WM_RESULTS, PM_REMOVE)) delete reinterpret_cast<std::vector<DeviceStatus>*>(m.lParam);
+    mic_switch::StopEndpointWatcher();
     if (notify) UnregisterDeviceNotification(notify);
     if (radioNotify) UnregisterDeviceNotification(radioNotify);
     ClearBluetoothRadioWatches();
