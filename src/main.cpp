@@ -184,11 +184,17 @@ int g_lastHeadsetMicActive = -1;
 bool g_micSwitchApplied = false;
 bool g_settingsDialogOpen = false;
 
-bool AnyHeadsetConnected() {
+// 1: a headset answered the last poll. 0: no headset is connected. -1: unknown, a headset is only shown
+// asleep (headsets that are not queried while silent, so they can power off, are reported that way):
+// the microphone is left as it is until a poll settles it.
+int HeadsetState() {
+    bool asleep = false;
     for (const auto& [k, e] : g_entries) {
-        if (e.st.kind == DeviceKind::Headset && e.st.connected && !e.st.asleep && e.missStreak == 0) return true;
+        if (e.st.kind != DeviceKind::Headset || !e.st.connected || e.missStreak != 0) continue;
+        if (!e.st.asleep) return 1;
+        asleep = true;
     }
-    return false;
+    return asleep ? -1 : 0;
 }
 
 void SyncAutoMicSwitch(bool resetApplied) {
@@ -197,7 +203,8 @@ void SyncAutoMicSwitch(bool resetApplied) {
         g_lastHeadsetMicActive = -1;
     }
     if (g_demo || !g_autoMicSwitch.load() || !g_polledDevicesOnce) return;
-    const int state = AnyHeadsetConnected() ? 1 : 0;
+    const int state = HeadsetState();
+    if (state < 0) return;
     if (state != g_lastHeadsetState) {
         g_lastHeadsetState = state;
         g_micSwitchApplied = false;
@@ -1979,7 +1986,6 @@ DWORD WINAPI Worker(LPVOID) {
                           refresh_policy::IsAway(idleMs, audio_activity::Playing(nullptr));
         effectiveMs = refresh_policy::AwayPollIntervalMs(effectiveMs, away);
         DWORD delay = monitor.DelayAfterPoll(*v, effectiveMs);
-        if (g_autoMicSwitch.load() && !away) delay = std::min<DWORD>(delay, 5000);
         if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
         DWORD wait;
         for (;;) {
@@ -2007,9 +2013,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         g_alertIconAdded = false;
         KillTimer(g_hwnd, TIMER_ALERT_ICON);
         ReAddAll();
-        g_polledDevicesOnce = true;
-    SyncAutoMicSwitch();
-    Reconcile();
+        Reconcile();
         return 0;
     }
     switch (msg) {
